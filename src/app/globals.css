@@ -1,58 +1,206 @@
 @import "tailwindcss";
 
+/*
+ * DESIGN TOKENS — three layers, always used in this order:
+ *   1. Palette  raw values (ink, charcoal, paper, white, and ONE gold scale). Never used in components.
+ *   2. Roles    semantic names (page, card, text, accent…). Theme-aware. Components use only these.
+ *   3. Scales   radius, spacing, type and motion.
+ *
+ * ACCENT RULES (one accent, gold; no other hue is introduced). Gold is spent sparingly: buttons, ONE
+ * highlight tile per page, and a few key words. Never as a decorative fill.
+ *   fill        --ds-accent            buttons, the one highlight tile, selected states. Text on it is --ds-on-accent (ink).
+ *   hover       --ds-accent-hover      darker on light, lighter on dark.
+ *   text        --ds-accent-text      gold text ON A CARD (cards are ink in both themes).
+ *               --ds-accent-page      gold text ON THE PAGE (paper in light, near-black in dark).
+ *   icon        --ds-accent-icon      gold icons and rules on a surface.
+ *   tint        --ds-accent-subtle    soft backgrounds and washes.
+ *   Never put --ds-accent (or any 500 gold) behind white text, and never use 500 gold as text on light.
+ *
+ * Legacy vars below (--ink, --surface, …) stay until each screen is migrated.
+ */
+:root,
+.theme-light {
+  /* 1. Palette */
+  --ds-ink: #1b1a1a;
+  --ds-charcoal: #302f2e;
+  --ds-paper: #f5f2f2;
+  --ds-white: #ffffff;
+  --ds-black: #0c0b0b; /* deepest ink: the dark theme's page only */
 
-:root {
+  /* Gold scale. 500 is the brand gold sampled from the mockups; every other step is derived from it. */
+  --ds-gold-50: #fbf7ea;
+  --ds-gold-100: #f4ecd0;
+  --ds-gold-200: #e9d9a3;
+  --ds-gold-300: #dcc479;
+  --ds-gold-400: #d2b562;
+  --ds-gold-500: #c9a84c;
+  --ds-gold-600: #a88a37;
+  --ds-gold-700: #7a5c14; /* 5.6:1 on paper, 6.1:1 on white */
+  --ds-gold-800: #5c450f;
+  --ds-gold-900: #3d2e0a;
+  --ds-gold: var(--ds-gold-500); /* alias kept for existing code: the fill gold */
+
+  /* 2. Roles: LIGHT theme. Paper page, INK cards (the mockups): white is used only for a single inverse tile. */
+  --ds-page: var(--ds-paper);
+  --ds-card: var(--ds-ink);
+  --ds-card-nested: var(--ds-charcoal);
+  --ds-card-inverse: var(--ds-paper);
+  --ds-text: var(--ds-ink); /* text on the PAGE */
+  --ds-text-on-card: var(--ds-paper); /* text on ink/charcoal cards */
+  --ds-text-on-gold: var(--ds-ink);
+  --ds-muted-on-paper: #666462; /* 5.3:1 on paper */
+  --ds-muted-on-card: #b4afaa; /* 8:1 on ink, 6.2:1 on charcoal */
+  --ds-text-muted: var(--ds-muted-on-paper);
+  --ds-modal: var(--ds-paper); /* the dialog panel; forms sit on an ink card inside it */
+
+  --ds-border: color-mix(in srgb, var(--ds-paper) 14%, transparent); /* hairline on a card */
+  --ds-border-page: color-mix(in srgb, var(--ds-ink) 14%, transparent); /* hairline on the page */
+  --ds-shadow-card: none; /* a shadow would show through the notch cut-outs */
+
+  --ds-accent: var(--ds-gold-500);
+  --ds-accent-hover: var(--ds-gold-600);
+  --ds-accent-subtle: var(--ds-gold-100);
+  --ds-accent-text: var(--ds-gold-400); /* gold text ON A CARD (ink/charcoal): 7:1 */
+  --ds-accent-page: var(--ds-gold-700); /* gold text ON THE PAGE (paper): 5.6:1 */
+  --ds-accent-icon: var(--ds-gold-500);
+  --ds-on-accent: var(--ds-ink);
+
+  /* compatibility aliases (same meaning as before) */
+  --ds-gold-text-on-paper: var(--ds-gold-700);
+  --ds-gold-hover: var(--ds-accent-hover);
+  --ds-gold-wash: var(--ds-gold-200);
+
+  /* Status (one red per theme, contrast-checked) */
+  --ds-danger: #b42318; /* 5.9:1 on paper */
+  --ds-danger-on-card: #ff8a80; /* error text ON AN INK CARD: 7.6:1 (cards are ink in both themes) */
+  --ds-danger-subtle: color-mix(in srgb, var(--ds-danger) 8%, transparent);
+  --ds-danger-border: color-mix(in srgb, var(--ds-danger) 25%, transparent);
+
+  --ds-scrim: rgb(9 8 8 / 0.6);
+
+  /* 3. Scales */
+  --ds-radius-card: 32px;
+  --ds-radius-inner: 20px;
+  --ds-radius-pill: 9999px;
+  --ds-notch-gap: 8px;
+  --ds-notch-radius: 24px;
+  --ds-notch-radius-inner: 18px;
+  --ds-page-margin: 64px;
+  --ds-page-margin-sm: 16px;
+}
+
+/* 2. Roles: DARK theme. Near-black page, ink cards, charcoal tiles: darker than the light theme's cards. */
+.theme-dark {
+  --ds-page: var(--ds-black);
+  --ds-card: var(--ds-ink);
+  --ds-card-nested: var(--ds-charcoal);
+  --ds-card-inverse: var(--ds-paper);
+  --ds-text: var(--ds-paper);
+  --ds-text-on-card: var(--ds-paper);
+  --ds-muted-on-card: #b4afaa;
+  --ds-text-muted: #aaa8a4;
+  --ds-modal: var(--ds-ink);
+
+  --ds-border: color-mix(in srgb, var(--ds-paper) 12%, transparent);
+  --ds-border-page: color-mix(in srgb, var(--ds-paper) 12%, transparent);
+  --ds-shadow-card: none;
+
+  --ds-accent-hover: var(--ds-gold-400);
+  --ds-accent-subtle: color-mix(in srgb, var(--ds-gold-500) 16%, transparent);
+  --ds-accent-page: var(--ds-gold-400); /* 9:1 on the black page */
+  --ds-gold-wash: transparent;
+
+  --ds-danger: #ff8a80; /* 7.6:1 on ink */
+}
+
+@theme inline {
+  --color-ds-ink: var(--ds-ink);
+  --color-ds-charcoal: var(--ds-charcoal);
+  --color-ds-paper: var(--ds-paper);
+  --color-ds-white: var(--ds-white);
+  --color-ds-black: var(--ds-black);
+  --color-ds-gold: var(--ds-gold);
+  --color-ds-gold-50: var(--ds-gold-50);
+  --color-ds-gold-100: var(--ds-gold-100);
+  --color-ds-gold-200: var(--ds-gold-200);
+  --color-ds-gold-300: var(--ds-gold-300);
+  --color-ds-gold-400: var(--ds-gold-400);
+  --color-ds-gold-500: var(--ds-gold-500);
+  --color-ds-gold-600: var(--ds-gold-600);
+  --color-ds-gold-700: var(--ds-gold-700);
+  --color-ds-gold-800: var(--ds-gold-800);
+  --color-ds-gold-900: var(--ds-gold-900);
+
+  --color-ds-page: var(--ds-page);
+  --color-ds-card: var(--ds-card);
+  --color-ds-card-nested: var(--ds-card-nested);
+  --color-ds-inverse: var(--ds-card-inverse);
+  --color-ds-text: var(--ds-text);
+  --color-ds-text-on-card: var(--ds-text-on-card);
+  --color-ds-text-muted: var(--ds-text-muted);
+  --color-ds-muted: var(--ds-muted-on-paper);
+  --color-ds-muted-on-card: var(--ds-muted-on-card);
+  --color-ds-modal: var(--ds-modal);
+  --color-ds-border: var(--ds-border);
+  --color-ds-border-page: var(--ds-border-page);
+
+  --color-ds-accent: var(--ds-accent);
+  --color-ds-accent-hover: var(--ds-accent-hover);
+  --color-ds-accent-subtle: var(--ds-accent-subtle);
+  --color-ds-accent-text: var(--ds-accent-text);
+  --color-ds-accent-page: var(--ds-accent-page);
+  --color-ds-accent-icon: var(--ds-accent-icon);
+  --color-ds-on-accent: var(--ds-on-accent);
+
+  --color-ds-gold-text: var(--ds-gold-text-on-paper);
+  --color-ds-gold-hover: var(--ds-gold-hover);
+  --color-ds-danger: var(--ds-danger);
+  --color-ds-danger-on-card: var(--ds-danger-on-card);
+
+  --radius-ds-card: var(--ds-radius-card);
+  --radius-ds-inner: var(--ds-radius-inner);
+}
+
+
+/*
+ * Legacy variable names (used by screens not yet migrated), now mapped onto the
+ * canonical palette so every screen shares the same colors. Do not add new hex
+ * values here — only reference --ds-* tokens.
+ */
+:root,
+.theme-light {
   color-scheme: light;
-  --ink: #fafaf7;
-  --surface: #f2f0eb;
-  --surface2: #ebe6dd;
-  --gold: #a67c35;
-  --gold-dim: rgba(166, 124, 53, 0.12);
-  --gold-border: rgba(166, 124, 53, 0.25);
-  --text: #1a1814;
-  --muted: #6b6560;
-  --glass: rgba(0, 0, 0, 0.03);
-  --glass-border: rgba(0, 0, 0, 0.08);
-  --glass-strong: rgba(0, 0, 0, 0.04);
-  --font-ui: "DM Sans", "Segoe UI", sans-serif;
+  --ink: var(--ds-paper);
+  --surface: var(--ds-white);
+  --surface2: var(--ds-paper);
+  --gold: var(--ds-gold);
+  --gold-dim: color-mix(in srgb, var(--ds-gold) 14%, transparent);
+  --gold-border: color-mix(in srgb, var(--ds-gold) 40%, transparent);
+  --text: var(--ds-ink);
+  --muted: var(--ds-muted-on-paper);
+  --text-soft: var(--ds-muted-on-paper);
+  --glass: color-mix(in srgb, var(--ds-ink) 3%, transparent);
+  --glass-strong: color-mix(in srgb, var(--ds-ink) 5%, transparent);
+  --glass-border: color-mix(in srgb, var(--ds-ink) 10%, transparent);
+  --shadow-deep: color-mix(in srgb, var(--ds-ink) 14%, transparent);
+  --danger: var(--ds-danger);
+  --font-ui: "Inter", "Segoe UI", sans-serif;
   --font-arabic: "Amiri", "Times New Roman", serif;
   --font-mono: "IBM Plex Mono", "SFMono-Regular", monospace;
-  --text-soft: rgba(26, 24, 20, 0.72);
-  --shadow-deep: rgba(32, 24, 12, 0.12);
 }
 
 .theme-dark {
   color-scheme: dark;
-  --ink: #0f0e0c;
-  --surface: #1a1814;
-  --surface2: #211e19;
-  --gold: #c9a84c;
-  --gold-dim: rgba(201, 168, 76, 0.15);
-  --gold-border: rgba(201, 168, 76, 0.25);
-  --text: #f5f0e8;
-  --muted: #8a8278;
-  --glass: rgba(255, 255, 255, 0.04);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-strong: rgba(255, 255, 255, 0.07);
-  --text-soft: rgba(245, 240, 232, 0.72);
-  --shadow-deep: rgba(0, 0, 0, 0.24);
-}
-
-.theme-light {
-  color-scheme: light;
-  --ink: #F9F6F0;
-  --surface: #F0EBE3;
-  --surface2: #E8E3DB;
-  --gold: #C9A84C;
-  --gold-dim: rgba(201, 168, 76, 0.1);
-  --gold-border: rgba(201, 168, 76, 0.3);
-  --text: #1C1C1C;
-  --muted: #6B6B6B;
-  --glass: rgba(0, 0, 0, 0.03);
-  --glass-border: rgba(0, 0, 0, 0.08);
-  --glass-strong: rgba(0, 0, 0, 0.04);
-  --text-soft: rgba(28, 28, 28, 0.72);
-  --shadow-deep: rgba(32, 24, 12, 0.12);
+  --ink: var(--ds-ink);
+  --surface: var(--ds-charcoal);
+  --surface2: var(--ds-charcoal);
+  --text: var(--ds-paper);
+  --muted: var(--ds-muted-on-card);
+  --text-soft: var(--ds-muted-on-card);
+  --glass: color-mix(in srgb, var(--ds-paper) 4%, transparent);
+  --glass-strong: color-mix(in srgb, var(--ds-paper) 7%, transparent);
+  --glass-border: color-mix(in srgb, var(--ds-paper) 10%, transparent);
+  --shadow-deep: color-mix(in srgb, var(--ds-ink) 60%, transparent);
 }
 
 * {
@@ -72,11 +220,7 @@ html {
 }
 
 body {
-  background:
-    radial-gradient(circle at top center, var(--gold-dim), transparent 34%),
-    radial-gradient(circle at 20% 20%, var(--gold-dim), transparent 22%),
-    radial-gradient(circle at 80% 12%, var(--gold-dim), transparent 24%),
-    linear-gradient(180deg, var(--surface) 0%, var(--ink) 42%, var(--surface2) 100%);
+  background: var(--ink);
   color: var(--text);
   font-family: var(--font-ui), sans-serif;
   font-weight: 400;
@@ -85,29 +229,82 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-a,
-button,
-input,
-textarea,
-select {
-  font: inherit;
+@layer base {
+  /* Element resets live in the base layer so Tailwind utilities (mt-*, font-*, text-*) can override them. */
+  a,
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    margin: 0;
+    font-family: var(--font-ui), sans-serif;
+    font-weight: 600;
+    line-height: 1.1;
+    /* inherit (not var(--text)) so headings read correctly on ink/charcoal cards in the light theme */
+    color: inherit;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  /* a tap never flashes a box over the control */
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* a phone: controls answer a tap at once (no double-tap-zoom wait), and holding a button never selects its label */
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role="button"],
+  [role="tab"],
+  [role="switch"] {
+    touch-action: manipulation;
+  }
+  @media (pointer: coarse) {
+    button,
+    [role="button"],
+    [role="tab"] {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  }
+
+  /* the installed app: no pull-to-refresh or edge bounce that would reload the page under a half-written reflection */
+  @media (display-mode: standalone) {
+    html,
+    body {
+      overscroll-behavior-y: none;
+    }
+  }
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  margin: 0;
-  font-family: var(--font-ui), sans-serif;
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--text);
+/*
+ * Phone shell. The bottom tab bar (components/layout/MobileTabBar) is fixed below 1024px and marks <html data-tabbar>
+ * while it is on screen; pages add --tabbar-h to their bottom padding so nothing hides behind it. The bar steps aside
+ * (data-typing) while the on-screen keyboard is open. Custom properties only, so no utility is overridden.
+ */
+:root {
+  --tabbar-h: 0px;
 }
-
-p {
-  margin: 0;
+@media (width < 64rem) {
+  :root[data-tabbar]:not([data-typing]) {
+    --tabbar-h: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 .button-primary,
@@ -132,7 +329,7 @@ p {
   border: 1px solid var(--gold-border);
   background: var(--gold);
   color: var(--ink);
-  box-shadow: 0 16px 35px rgba(201, 168, 76, 0.18);
+  box-shadow: 0 16px 35px color-mix(in srgb, var(--ds-gold) 18%, transparent);
 }
 
 .button-secondary {
@@ -162,7 +359,7 @@ p {
 }
 
 ::selection {
-  background: rgba(201, 168, 76, 0.28);
+  background: color-mix(in srgb, var(--ds-gold) 28%, transparent);
   color: var(--text);
 }
 
@@ -173,7 +370,7 @@ p {
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    inset 0 1px 0 var(--glass),
     0 24px 60px var(--shadow-deep);
 }
 
@@ -258,7 +455,7 @@ p {
   width: 100%;
   border: 1px solid var(--glass-border);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--glass);
   color: var(--text);
   padding: 0.95rem 1rem;
   outline: none;
@@ -292,8 +489,8 @@ p {
 .textarea-field:focus,
 .select-field:focus {
   border-color: var(--gold-border);
-  box-shadow: 0 0 0 3px rgba(201, 168, 76, 0.14);
-  background: rgba(255, 255, 255, 0.04);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-gold) 14%, transparent);
+  background: var(--glass);
 }
 
 .font-arabic {
@@ -310,7 +507,7 @@ p {
 .skeleton {
   position: relative;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--glass-strong);
 }
 
 .skeleton::after {
@@ -318,7 +515,7 @@ p {
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.12), transparent);
+  background: linear-gradient(90deg, transparent, var(--glass-border), transparent);
   animation: shimmer 1.4s infinite;
 }
 
@@ -326,7 +523,7 @@ p {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(0, 0, 0, 0.52);
+  background: var(--ds-scrim);
   backdrop-filter: blur(8px);
 }
 
@@ -339,7 +536,7 @@ p {
   width: min(100%, 480px);
   border-radius: 28px 28px 0 0;
   border: 1px solid var(--glass-border);
-  background: linear-gradient(180deg, rgba(33, 30, 25, 0.96), rgba(15, 14, 12, 0.96));
+  background: var(--surface);
   padding: 18px 16px 24px;
   backdrop-filter: blur(24px);
 }
@@ -347,7 +544,7 @@ p {
 .status-banner {
   border: 1px solid var(--glass-border);
   border-radius: 18px;
-  background: linear-gradient(135deg, rgba(201, 168, 76, 0.12), rgba(255, 255, 255, 0.03));
+  background: linear-gradient(135deg, var(--gold-dim), var(--glass));
   padding: 1rem;
 }
 
@@ -388,5 +585,192 @@ p {
 
   .sheet-panel {
     padding: 16px 14px 22px;
+  }
+}
+
+@layer components {
+  /*
+   * Design-system typography (sizes estimated from the 1440px mockup frames).
+   * Display = Syne (headings), body = Inter. Fluid so mobile stays readable.
+   */
+  /* The only text sizes in the system (fluid between phone and 1440px). Card copy never goes below 15px. */
+  .ds-display-xl { color: currentcolor; font-family: var(--font-display), sans-serif; font-weight: 600; font-size: clamp(2.75rem, 5.6vw, 5rem); line-height: 1.02; letter-spacing: -0.015em; }
+  .ds-display-lg { color: currentcolor; font-family: var(--font-display), sans-serif; font-weight: 500; font-size: clamp(2rem, 3.6vw, 3rem); line-height: 1.1; letter-spacing: -0.005em; }
+  .ds-display-md { color: currentcolor; font-family: var(--font-display), sans-serif; font-weight: 500; font-size: clamp(1.5rem, 2.5vw, 2.25rem); line-height: 1.18; }
+  .ds-display-sm { color: currentcolor; font-family: var(--font-display), sans-serif; font-weight: 600; font-size: 1.375rem; line-height: 1.25; }
+  /* running text in a statement card: dense, like the mockup (never loose leading) */
+  .ds-lead { font-size: clamp(1.125rem, 1.85vw, 1.65rem); line-height: 1.3; font-weight: 400; }
+  .ds-title { color: currentcolor; font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
+  .ds-body-lg { font-size: 1.125rem; line-height: 1.55; }
+  .ds-body { font-size: 1rem; line-height: 1.55; }
+  .ds-small { font-size: 0.9375rem; line-height: 1.5; }
+  .ds-caption { font-size: 0.8125rem; line-height: 1.45; }
+  /* Arabic verse set as display text: one size everywhere it appears (hero verse, closing card) */
+  .ds-arabic { font-family: var(--font-arabic), serif; font-size: clamp(2rem, 3.4vw, 2.6rem); line-height: 1.65; }
+  .ds-eyebrow { font-family: var(--font-display), sans-serif; font-weight: 700; font-size: 0.8125rem; line-height: 1.3; letter-spacing: 0.04em; }
+}
+
+/*
+ * Focus. A mouse or touch click never draws a ring, anywhere. Browsers match :focus-visible on text fields and selects
+ * even when they are clicked, so the ring follows how the person is navigating instead: InputModality sets
+ * data-input="keys" on <html> when Tab is pressed and clears it on the next pointer press. Keyboard users get the
+ * two-tone ring (the ink ring reads on paper, the paper ring reads on ink); everyone else gets no ring at all.
+ */
+html:not([data-input="keys"]) :focus-visible,
+.ds-focus:focus-visible,
+.ds-focus-within:focus-within {
+  outline: none;
+}
+html[data-input="keys"] .ds-focus:focus-visible,
+html[data-input="keys"] .ds-focus-within:focus-within {
+  box-shadow: 0 0 0 2px var(--ds-ink), 0 0 0 5px var(--ds-paper);
+}
+
+
+/* Motion that answers a click: lens prompt swap, FAQ open. */
+@keyframes ds-swap {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes ds-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.ds-swap {
+  animation: ds-swap 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.ds-reveal {
+  animation: ds-reveal 0.25s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-swap,
+  .ds-reveal {
+    animation: none;
+  }
+}
+
+/* Landing intro: hidden until LandingMotion plays it (both the full and the reduced-motion branch reveal it). */
+[data-gsap-hide] {
+  opacity: 0;
+}
+
+/*
+ * Scroll-effect layout hooks. LandingMotion sets data-active / data-stacked only while the
+ * effect is running (desktop, motion allowed); otherwise these sections stay ordinary grids/flow.
+ */
+[data-hscroll][data-active="true"] [data-hscroll-viewport] {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+[data-hscroll][data-active="true"] [data-hscroll-track] {
+  display: flex;
+  width: max-content;
+  gap: 1.25rem;
+}
+[data-hscroll][data-active="true"] [data-hscroll-track] > li {
+  display: block;
+  flex: 0 0 clamp(300px, 27vw, 400px);
+}
+[data-stack][data-stacked="true"] > [data-stack-panel] {
+  position: sticky;
+  top: calc(72px + var(--i, 0) * 10px);
+  padding-bottom: max(3.5rem, 14vh);
+}
+[data-words] [data-word] {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/*
+ * Static mode (no motion): reduced-motion users, or before/without JS. The page must read as a
+ * finished design here, not a paused animation. LandingMotion sets data-motion="full" to opt out.
+ */
+[data-stack][data-stacked="true"] {
+  gap: 0;
+}
+/* Accordion body: GSAP animates height, so clip while it moves */
+[data-accordion-body] {
+  overflow: hidden;
+}
+
+/* Landing nav: the sliding active indicator lives under the link row */
+[data-nav-indicator] {
+  position: absolute;
+  bottom: 6px;
+  left: 0;
+  height: 3px;
+  width: 0;
+  border-radius: 9999px;
+  background: var(--ds-accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* No visible scrollbars anywhere (scrolling itself is unchanged: wheel, touch, keyboard). */
+html {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/*
+ * The one scrollbar the app shows, opt-in with `.ds-scroll` (the My Circles list): a slim gold thumb, no track, no
+ * arrows, rounded. Everything else stays scrollbar-free as above.
+ */
+.ds-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-gold) transparent;
+}
+.ds-scroll::-webkit-scrollbar {
+  display: block;
+  width: 5px;
+  height: 5px;
+}
+.ds-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.ds-scroll::-webkit-scrollbar-thumb {
+  background: var(--ds-gold);
+  border-radius: 9999px;
+}
+
+/* landing: stack panels are transparent so notch cut-outs show what is behind */
+/* stack peek offset: 10px per panel */
+/* landing: marquee and cursor effects removed */
+
+/* Sign-in progress bar: a short gold segment travels along the track (still when motion is reduced). */
+@keyframes ds-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+.ds-slide { animation: ds-slide 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ds-slide { animation: none; transform: translateX(100%); }
+}
+/* landing/auth: error text on cards uses --ds-danger-on-card */
+/* profile preview route added */
+/* profile padding fix */
+/* profile activity, header, footer */
+/* activity summary + dialog */
+
+/*
+ * The "Install the app" buttons (navbar, menu sheet, footer; `data-install`) mean nothing inside the installed app
+ * itself: a standalone window, or the home-screen launch on iPhone. Hidden here, in CSS, so that window never paints
+ * one before the script has checked. Unlayered on purpose: it must beat the utilities that give those buttons their
+ * display.
+ */
+@media (display-mode: standalone) {
+  [data-install] {
+    display: none;
   }
 }

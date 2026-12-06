@@ -2,6 +2,8 @@
 
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { AuthShell } from '@/components/auth/AuthShell';
+import { Button, Card } from '@/components/ui';
 
 function CallbackContent() {
   const router = useRouter();
@@ -70,7 +72,19 @@ function CallbackContent() {
         localStorage.setItem('qf_user_id', data.userId);
 
 
-     window.location.href = '/circle';
+        // Login lands on Profile, unless the person came from a private-circle invite link: then back to that invite.
+        // replace() keeps the one-time ?code= URL out of history.
+        let next = '/profile';
+        try {
+          const pending = localStorage.getItem('al-habl-pending-invite');
+          if (pending && pending.startsWith('/invite/')) {
+            next = pending;
+            localStorage.removeItem('al-habl-pending-invite');
+          }
+        } catch {
+          /* private mode */
+        }
+        window.location.replace(next);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
@@ -81,48 +95,58 @@ function CallbackContent() {
     handleCallback();
   }, [searchParams, router]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center space-y-4">
-          <h1 className="text-2xl font-bold text-[#C9A84C]">Signing you in...</h1>
-          <p className="text-[#8A8278]">Please wait</p>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <Progress />;
 
   if (error) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center space-y-4">
-          <h1 className="text-2xl font-bold text-red-500">Authentication Failed</h1>
-          <p className="text-[#8A8278]">{error}</p>
-          <a href="/auth/login" className="text-[#C9A84C] hover:underline">
-            Back to login
-          </a>
-        </div>
-      </div>
+      <AuthShell>
+        <Card
+          className="ds-swap flex flex-col gap-4 px-4 pb-4 pt-[4.5rem] sm:px-6 sm:pb-6 lg:pt-[5rem]"
+          notchPosition="top-left"
+          notch={<p className="ds-display-md px-2 pb-1 text-ds-text">Sign-in failed</p>}
+        >
+          <Card tone="nested" radius="md" className="flex flex-col gap-3 px-6 py-8">
+            <h1 className="ds-display-md">We couldn&apos;t finish signing you in</h1>
+            <p role="alert" className="ds-body text-ds-muted-on-card">
+              Nothing was saved and you are not signed in. Please try again.
+            </p>
+            <p className="ds-caption text-ds-muted-on-card">Details: {error}</p>
+          </Card>
+          <Button href="/auth/login" size="lg" className="w-full">
+            Back to sign in
+          </Button>
+        </Card>
+      </AuthShell>
     );
   }
 
   return null;
 }
 
-function LoadingFallback() {
+/** Shown while the code is exchanged for a session (usually under a second). */
+function Progress() {
   return (
-    <div className="flex items-center justify-center min-h-screen">
-      <div className="text-center space-y-4">
-        <h1 className="text-2xl font-bold text-[#C9A84C]">Signing you in...</h1>
-        <p className="text-[#8A8278]">Please wait</p>
-      </div>
-    </div>
+    <AuthShell>
+      <Card
+        className="flex flex-col gap-4 px-4 pb-4 pt-[4.5rem] sm:px-6 sm:pb-6 lg:pt-[5rem]"
+        notchPosition="top-left"
+        notch={<p className="ds-display-md px-2 pb-1 text-ds-text">Signing in</p>}
+      >
+        <Card tone="nested" radius="md" className="flex flex-col gap-4 px-6 py-8" role="status" aria-live="polite">
+          <h1 className="ds-display-md">Signing you in…</h1>
+          <p className="ds-body text-ds-muted-on-card">Confirming with Quran.Foundation. This takes a moment.</p>
+          <span aria-hidden="true" className="relative block h-1.5 overflow-hidden rounded-full bg-ds-border">
+            <span className="absolute inset-y-0 left-0 w-1/3 ds-slide rounded-full bg-ds-accent" />
+          </span>
+        </Card>
+      </Card>
+    </AuthShell>
   );
 }
 
 export default function CallbackPage() {
   return (
-    <Suspense fallback={<LoadingFallback />}>
+    <Suspense fallback={<Progress />}>
       <CallbackContent />
     </Suspense>
   );

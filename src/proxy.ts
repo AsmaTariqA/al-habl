@@ -38,5 +38,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/onboarding", "/circle/:path*", "/profile", "/api/circle/:path*"],
+  matcher: ["/circle/:path*", "/profile", "/api/circle/:path*"],
 };

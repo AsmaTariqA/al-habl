@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation"
 const items = [
   { href: "/circle",          label: "Circle",   icon: CircleIcon   },
   { href: "/circle/chat",     label: "Chat",     icon: ChatIcon     },
-  { href: "/circle/archive",  label: "Archive",  icon: ArchiveIcon  },
   { href: "/circle/members",  label: "Members",  icon: MembersIcon  },
   { href: "/profile",         label: "Profile",  icon: ProfileIcon  },
 ]
@@ -87,17 +86,6 @@ function CircleIcon({ active }: { active: boolean }) {
       stroke={active ? "var(--gold)" : "currentColor"} strokeWidth="1.6">
       <circle cx="12" cy="12" r="7" />
       <circle cx="12" cy="12" r="2.5" fill={active ? "var(--gold)" : "none"} />
-    </svg>
-  )
-}
-
-function ArchiveIcon({ active }: { active: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-      stroke={active ? "var(--gold)" : "currentColor"} strokeWidth="1.6">
-      <path d="M5 7h14v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Z" />
-      <path d="M4 3h16v4H4V3Z" />
-      <path d="M10 12h4" strokeLinecap="round" />
     </svg>
   )
 }

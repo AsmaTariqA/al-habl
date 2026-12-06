@@ -24,18 +24,6 @@ const items = [
     ),
   },
   {
-    href: "/circle/archive",
-    label: "Archive",
-    icon: (active: boolean) => (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-        stroke={active ? "var(--gold)" : "currentColor"} strokeWidth="1.5">
-        <path d="M5 7h14v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Z" />
-        <path d="M4 3h16v4H4V3Z" />
-        <path d="M10 12h4" strokeLinecap="round" />
-      </svg>
-    ),
-  },
-  {
     href: "/circle/chat",
     label: "Chat",
     icon: (active: boolean) => (
@@ -92,12 +80,12 @@ export function SidebarNav() {
     if (!roomId) {
       session.clearRoomId()
       queryClient.removeQueries({ queryKey: ["qf"] })
-      router.replace("/onboarding")
+      router.replace("/profile")
       return
     }
 
     const confirmed = window.confirm(
-      "Leave this circle? You will need to join again from onboarding if you want to come back."
+      "Leave this circle? You can join again from your profile if you want to come back."
     )
     if (!confirmed) return
 
@@ -128,7 +116,7 @@ export function SidebarNav() {
     }
 
     queryClient.removeQueries({ queryKey: ["qf"] })
-    router.replace(nextRoom ? "/circle" : "/onboarding")
+    router.replace("/profile")
   }
 
   return (
@@ -189,7 +177,7 @@ export function SidebarNav() {
           fontWeight: 400,
           background: "transparent",
           border: "1px solid transparent",
-          color: leaving ? "#fca5a5" : "#f87171",
+          color: leaving ? "var(--ds-danger)" : "var(--ds-danger)",
           cursor: leaving ? "wait" : "pointer",
           width: "100%",
           textAlign: "left",
@@ -198,12 +186,12 @@ export function SidebarNav() {
         }}
         onMouseEnter={e => {
           if (leaving) return
-          ;(e.currentTarget as HTMLButtonElement).style.background = "rgba(239,68,68,0.06)"
-          ;(e.currentTarget as HTMLButtonElement).style.color = "#f87171"
+          ;(e.currentTarget as HTMLButtonElement).style.background = "var(--ds-danger-subtle)"
+          ;(e.currentTarget as HTMLButtonElement).style.color = "var(--ds-danger)"
         }}
         onMouseLeave={e => {
           ;(e.currentTarget as HTMLButtonElement).style.background = "transparent"
-          ;(e.currentTarget as HTMLButtonElement).style.color = leaving ? "#fca5a5" : "#f87171"
+          ;(e.currentTarget as HTMLButtonElement).style.color = leaving ? "var(--ds-danger)" : "var(--ds-danger)"
         }}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -215,7 +203,7 @@ export function SidebarNav() {
       </button>
 
       {leaveError && (
-        <p style={{ padding: "0 0.75rem", fontSize: "0.75rem", lineHeight: 1.5, color: "#fca5a5" }}>
+        <p style={{ padding: "0 0.75rem", fontSize: "0.75rem", lineHeight: 1.5, color: "var(--ds-danger)" }}>
           {leaveError}
         </p>
       )}
@@ -240,8 +228,8 @@ export function SidebarNav() {
           transition: "background 0.15s ease, color 0.15s ease",
         }}
         onMouseEnter={e => {
-          ;(e.currentTarget as HTMLButtonElement).style.background = "rgba(239,68,68,0.06)"
-          ;(e.currentTarget as HTMLButtonElement).style.color = "#f87171"
+          ;(e.currentTarget as HTMLButtonElement).style.background = "var(--ds-danger-subtle)"
+          ;(e.currentTarget as HTMLButtonElement).style.color = "var(--ds-danger)"
         }}
         onMouseLeave={e => {
           ;(e.currentTarget as HTMLButtonElement).style.background = "transparent"

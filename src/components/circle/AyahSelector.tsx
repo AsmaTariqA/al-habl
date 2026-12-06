@@ -1,48 +1,20 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { Button, Modal } from "@/components/ui"
 import { getAllSurahs } from "@/lib/qf-api"
-import type { Surah } from "@/types/quran"
 import { getTodayDayNumber } from "@/lib/circle-constants"
-import styles from "./ayah-selector.module.css"
+import { CHAPTER_VERSE_COUNTS } from "@/lib/quran-meta"
+import type { Surah } from "@/types/quran"
 
-const CHAPTER_VERSE_COUNTS = [
-  7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128,
-  111, 110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60, 34, 30, 73,
-  54, 45, 83, 182, 88, 75, 85, 54, 53, 89, 59, 37, 35, 38, 29, 18, 45, 60, 49,
-  62, 55, 78, 96, 29, 22, 24, 13, 14, 11, 11, 18, 12, 12, 30, 52, 52, 44, 28,
-  28, 20, 56, 40, 31, 50, 40, 46, 42, 29, 19, 36, 25, 22, 17, 19, 26, 30, 20,
-  15, 21, 11, 8, 8, 19, 5, 8, 8, 11, 11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6,
-]
+const FIELD =
+  "ds-focus h-11 w-full rounded-xl bg-ds-card px-4 text-base text-ds-text-on-card outline-none placeholder:text-ds-muted-on-card"
 
-interface SheetProps {
-  open: boolean
-  title: string
-  kicker?: string
-  onClose: () => void
-  children: React.ReactNode
-}
-
-function Sheet({ open, title, kicker, onClose, children }: SheetProps) {
-  if (!open) return null
-  return (
-    <>
-      <button
-        type="button"
-        className={styles.backdrop}
-        onClick={onClose}
-        aria-label="Close"
-      />
-      <div className={styles.panel}>
-        <div className={styles.dragHandle} />
-        {kicker && <p className={styles.kicker}>{kicker}</p>}
-        <h3 className={styles.sheetTitle}>{title}</h3>
-        {children}
-      </div>
-    </>
-  )
-}
-
+/**
+ * Admin control: choose today's ayah (or return to the day-by-day rotation).
+ * The chooser is a Modal (a native <dialog>), so it opens in the browser's top layer: it can never end up behind a
+ * card, a notch or another pane, wherever the trigger button sits.
+ */
 export function AyahSelector({
   currentVerseKey,
   onSelect,
@@ -54,211 +26,173 @@ export function AyahSelector({
   const [surahs, setSurahs] = useState<Surah[]>([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState("")
-  const [selectedSurah, setSelectedSurah] = useState<Surah | null>(null)
-  const [selectedVerse, setSelectedVerse] = useState<number | null>(null)
+  const [surah, setSurah] = useState<Surah | null>(null)
+  const [verse, setVerse] = useState("")
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || surahs.length > 0) return
+    let cancelled = false
     setLoading(true)
     getAllSurahs()
-      .then((s) => { setSurahs(s) })
-      .finally(() => setLoading(false))
-  }, [open])
+      .then((list) => !cancelled && setSurahs(list))
+      .catch(() => !cancelled && setError("Couldn't load the surah list. Try again."))
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+  }, [open, surahs.length])
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return surahs
-    const q = search.toLowerCase()
+    const q = search.trim().toLowerCase()
+    if (!q) return surahs
     return surahs.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.nameArabic?.includes(q) ||
-        String(s.number).includes(q)
+      (s) => s.name.toLowerCase().includes(q) || s.nameArabic?.includes(search.trim()) || String(s.number).includes(q),
     )
   }, [surahs, search])
 
-  const handleSave = useCallback(async () => {
-    if (!selectedSurah || !selectedVerse) return
-    setSaving(true)
-    const verseKey = `${selectedSurah.number}:${selectedVerse}`
-    try {
-      console.log("[AyahSelector] Saving ayah:", verseKey)
-      const res = await fetch("/api/circle/daily-ayah", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ verse_key: verseKey, is_auto: false }),
-      })
-      console.log("[AyahSelector] POST response:", res.status, res.ok)
-      if (res.ok) {
-        const responseData = await res.json()
-        console.log("[AyahSelector] POST success response:", responseData)
-        onSelect(verseKey)
-        setOpen(false)
-        setSelectedSurah(null)
-        setSelectedVerse(null)
-        setSearch("")
-      } else {
-        const errorData = await res.text()
-        console.error("[AyahSelector] POST failed:", res.status, errorData)
-      }
-    } catch (err) {
-      console.error("[AyahSelector] Error saving ayah:", err)
-    } finally {
-      setSaving(false)
-    }
-  }, [selectedSurah, selectedVerse, onSelect])
+  const maxVerse = surah ? CHAPTER_VERSE_COUNTS[surah.number - 1] : 0
+  const verseNumber = Number(verse)
+  const validVerse = Number.isInteger(verseNumber) && verseNumber >= 1 && verseNumber <= maxVerse
 
-  const handleAutoRotate = useCallback(async () => {
+  function close() {
+    setOpen(false)
+    setSurah(null)
+    setVerse("")
+    setSearch("")
+    setError(null)
+  }
+
+  async function save(body: { verse_key?: string; is_auto: boolean }) {
     setSaving(true)
+    setError(null)
     try {
       const res = await fetch("/api/circle/daily-ayah", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_auto: true }),
+        body: JSON.stringify(body),
       })
-      if (res.ok) {
-        const data = await res.json()
-        onSelect(data.verse_key)
-        setOpen(false)
+      if (!res.ok) {
+        setError("Couldn't save the ayah. Please try again.")
+        return
       }
+      const data = (await res.json().catch(() => ({}))) as { verse_key?: string }
+      const key = body.verse_key ?? data.verse_key
+      if (key) onSelect(key)
+      close()
+    } catch {
+      setError("Couldn't save the ayah. Check your connection and try again.")
     } finally {
       setSaving(false)
     }
-  }, [onSelect])
+  }
 
   return (
     <>
-      {/* Trigger */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={styles.triggerBtn}
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
-        </svg>
-        Set Ayah
-      </button>
+      {/* the same outline pill as "Manage circle" beside it; on a phone the two share the row equally */}
+      <Button variant="outline" size="sm" className="max-sm:flex-1" onClick={() => setOpen(true)}>
+        Set ayah
+      </Button>
 
-      <Sheet open={open} title="Set Today's Ayah" kicker="Admin" onClose={() => setOpen(false)}>
-        <div className={styles.body}>
-
-          {/* Current ayah */}
-          <div className={styles.currentBanner}>
-            <p className={styles.currentLabel}>Current</p>
-            <p className={styles.currentValue}>{currentVerseKey}</p>
-          </div>
-
-          {/* Auto-rotate */}
+      <Modal open={open} onClose={close} title="Set today's ayah" description={`Admin only. Today's ayah is ${currentVerseKey}.`}>
+        <div className="mt-6 flex flex-col gap-4 text-left">
           <button
             type="button"
-            onClick={() => void handleAutoRotate()}
+            onClick={() => void save({ is_auto: true })}
             disabled={saving}
-            className={styles.autoBtn}
+            className="ds-focus flex min-h-14 items-center justify-between gap-3 rounded-ds-inner bg-ds-card px-4 py-3 text-start text-ds-text-on-card disabled:opacity-50"
           >
-            <div>
-              <p className={styles.autoBtnLabel}>Auto-rotate</p>
-              <p className={styles.autoBtnSub}>Day {getTodayDayNumber()} % 6236 + 1</p>
-            </div>
-            <span className={styles.autoBtnBadge}>Day-based</span>
+            <span>
+              <span className="block font-semibold">Auto-rotate</span>
+              <span className="ds-caption block text-ds-muted-on-card">Follow the day-by-day plan (day {getTodayDayNumber()})</span>
+            </span>
+            <span className="ds-caption rounded-lg bg-ds-card-nested px-2 py-1 font-semibold">Day-based</span>
           </button>
 
-          {/* Search */}
-          <div className={styles.searchWrapper}>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="ayah-search" className="ds-caption font-semibold">
+              Choose a surah
+            </label>
             <input
-              className={styles.searchInput}
-              placeholder="Search surah by name or number…"
+              id="ayah-search"
+              className={FIELD}
+              placeholder="Search by name or number…"
               value={search}
-              onChange={(e) => { setSearch(e.target.value); setSelectedSurah(null) }}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setSurah(null)
+              }}
             />
-            <svg className={styles.searchIcon} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
-            </svg>
+            <ul className="max-h-52 list-none overflow-y-auto rounded-ds-inner bg-ds-card p-1" aria-label="Surahs">
+              {loading ? (
+                <li className="ds-small px-3 py-3 text-ds-muted-on-card">Loading surahs…</li>
+              ) : filtered.length === 0 ? (
+                <li className="ds-small px-3 py-3 text-ds-muted-on-card">No surah matches.</li>
+              ) : (
+                filtered.map((s) => {
+                  const active = surah?.id === s.id
+                  return (
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSurah(s)
+                          setVerse("")
+                        }}
+                        className={`ds-focus flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 text-start text-sm ${
+                          active ? "bg-ds-gold font-semibold text-ds-ink" : "text-ds-text-on-card hover:bg-ds-card-nested"
+                        }`}
+                      >
+                        <span>
+                          {s.number}. {s.name}
+                        </span>
+                        <span className={`ds-caption ${active ? "text-ds-ink" : "text-ds-muted-on-card"}`}>
+                          {CHAPTER_VERSE_COUNTS[s.number - 1]} ayahs
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })
+              )}
+            </ul>
           </div>
 
-          {/* Surah list */}
-          {loading ? (
-            <div className={styles.skeletonList}>
-              {[0, 1, 2, 3, 4].map((i) => (
-                <div key={`skeleton-${i}`} className={styles.skeletonRow} />
-              ))}
+          {surah ? (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="ayah-number" className="ds-caption font-semibold">
+                Ayah number in {surah.name} (1 to {maxVerse})
+              </label>
+              <input
+                id="ayah-number"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={maxVerse}
+                className={FIELD}
+                value={verse}
+                onChange={(e) => setVerse(e.target.value)}
+                placeholder={`1 to ${maxVerse}`}
+              />
             </div>
-          ) : (
-            <div className={styles.surahList}>
-              {filtered.map((surah) => (
-                <button
-                  key={`surah-${surah.id}`}
-                  type="button"
-                  onClick={() => { setSelectedSurah(surah); setSelectedVerse(null); setSearch("") }}
-                  className={[
-                    styles.surahBtn,
-                    selectedSurah?.id === surah.id ? styles.surahBtnActive : "",
-                  ].join(" ")}
-                >
-                  <span>{surah.number}. {surah.name}</span>
-                  <span className={styles.surahBtnAyahCount}>
-                    {CHAPTER_VERSE_COUNTS[surah.number - 1]} ayahs
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          ) : null}
 
-          {/* Verse picker */}
-          {selectedSurah && (
-            <div className={styles.versePicker}>
-              <p className={styles.versePickerLabel}>
-                Pick verse for {selectedSurah.name} (1–{CHAPTER_VERSE_COUNTS[selectedSurah.number - 1]}):
-              </p>
-              <div className={styles.verseGrid}>
-                {Array.from(
-                  { length: Math.min(CHAPTER_VERSE_COUNTS[selectedSurah.number - 1], 20) },
-                  (_, i) => i + 1
-                ).map((n) => (
-                  <button
-                    key={`verse-${selectedSurah?.id}-${n}`}
-                    type="button"
-                    onClick={() => setSelectedVerse(n)}
-                    className={[
-                      styles.verseBtn,
-                      selectedVerse === n ? styles.verseBtnActive : "",
-                    ].join(" ")}
-                  >
-                    {n}
-                  </button>
-                ))}
+          {error ? (
+            <p role="alert" className="ds-small text-ds-danger">
+              {error}
+            </p>
+          ) : null}
 
-                {CHAPTER_VERSE_COUNTS[selectedSurah.number - 1] > 20 && (
-                  <div className={styles.verseInputWrap}>
-                    <p className={styles.verseInputLabel}>
-                      Enter verse number (21 – {CHAPTER_VERSE_COUNTS[selectedSurah.number - 1]}):
-                    </p>
-                    <input
-                      type="number"
-                      min={1}
-                      max={CHAPTER_VERSE_COUNTS[selectedSurah.number - 1]}
-                      placeholder={`21 – ${CHAPTER_VERSE_COUNTS[selectedSurah.number - 1]}`}
-                      className={styles.verseInput}
-                      onChange={(e) => setSelectedVerse(Number(e.target.value))}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Save */}
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={saving || !selectedSurah || !selectedVerse}
-            className={styles.saveBtn}
+          <Button
+            size="md"
+            disabled={saving || !surah || !validVerse}
+            onClick={() => surah && void save({ verse_key: `${surah.number}:${verseNumber}`, is_auto: false })}
           >
-            {saving ? "Saving…" : "Set Today's Ayah"}
-          </button>
-
+            {saving ? "Saving…" : surah && validVerse ? `Set ${surah.number}:${verseNumber} as today's ayah` : "Set today's ayah"}
+          </Button>
         </div>
-      </Sheet>
+      </Modal>
     </>
   )
 }

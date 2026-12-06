@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { splitSources } from "@/lib/study-format";
+
+type AnthropicReply = { content?: Array<{ type: string; text?: string }> };
 
 export async function POST(request: NextRequest) {
   try {
@@ -92,13 +95,13 @@ RULES — follow strictly:
       );
     }
 
-    const data = await response.json();
+    const data = (await response.json()) as AnthropicReply;
 
-    const textContent = data.content
-      ?.filter((block: any) => block.type === "text")
-      ?.map((block: any) => block.text)
-      ?.join("\n")
-      ?.trim();
+    const textContent = (data.content ?? [])
+      .filter((block) => block.type === "text" && typeof block.text === "string")
+      .map((block) => block.text)
+      .join("\n")
+      .trim();
 
     if (!textContent) {
       return NextResponse.json(
@@ -107,18 +110,12 @@ RULES — follow strictly:
       );
     }
 
-    const sourcesMatch = textContent.match(/Sources?:[\s\S]*$/);
-    const sources = sourcesMatch
-      ? sourcesMatch[0].trim()
-      : "Grounded in quran.ai";
-
-    const mainResponse = sourcesMatch
-      ? textContent.replace(sourcesMatch[0], "").trim()
-      : textContent;
+    // The model closes with a "Sources" line, usually bold. Split it off and strip its markdown so no stray ** reaches the screen.
+    const { body, sources } = splitSources(textContent);
 
     return NextResponse.json({
-      response: mainResponse,
-      sources,
+      response: body || textContent,
+      sources: sources || "Grounded in quran.ai",
     });
 
   } catch (error) {

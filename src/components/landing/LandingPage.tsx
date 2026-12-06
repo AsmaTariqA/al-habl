@@ -1,388 +1,625 @@
-﻿"use client"
-
-// src/app/(marketing)/landing-page.tsx  OR  src/components/LandingPage.tsx
-// ─────────────────────────────────────────────────────────────────
-// FIXES:
-//   1. useCountUp called inside .map() → ILLEGAL. Extracted to StatCard component.
-//   2. Framer Motion word-reveal runs fine client-side with "use client" at top.
-//   3. mounted state prevents any SSR/client mismatch.
-//   4. ThemeToggle visible in nav.
-//   5. Light/dark theme both work via CSS variables.
-// ─────────────────────────────────────────────────────────────────
-
+import Image from "next/image"
 import Link from "next/link"
-import { useEffect, useRef, useState } from "react"
-import { motion, useInView } from "framer-motion"
-import { ThemeToggle } from "@/components/theme/ThemeToggle"
-import styles from "./landing-page.module.css"
+import type { ReactNode } from "react"
+import { Logo } from "@/components/brand/Logo"
+import { ThemeSwitch } from "@/components/theme/ThemeSwitch"
+import {
+  ArrowRightIcon,
+  Button,
+  CalendarIcon,
+  Card,
+  Disclosure,
+  ExternalLinkIcon,
+  GlobeIcon,
+  LogInIcon,
+  NavPill,
+  NavPillLink,
+  TargetIcon,
+  UsersIcon,
+} from "@/components/ui"
+import { cn } from "@/components/ui/cn"
+import { InstallApp } from "@/components/layout/InstallApp"
+import { LEGAL_COLUMN, SiteFooter, type FooterColumnData } from "@/components/layout/SiteFooter"
+import { LandingMotion } from "./LandingMotion"
+import { MobileMenu, type MenuLink } from "./MobileMenu"
+import { LENSES, LENS_LABELS } from "@/lib/circle-constants"
 
-// ── Data ──────────────────────────────────────────────────────────
-const heroWords = ["Hold", "firmly", "together", "to", "the", "rope", "of", "Allah"]
+/**
+ * Landing page: a bento of notched cards (docs/design-review.md, "Landing redesign").
+ *
+ * Surfaces: ink cards on a paper page (near-black page in the dark theme). White is used for ONE
+ * inverse tile per section at most. Every section is a notched card whose title sits in the notch.
+ * Accent discipline: gold FILL is for buttons and one highlight (the award tile). Gold TEXT is for a
+ * few key words. Nothing else is gold.
+ * Space: no tile holds blank room. Tiles stretch with their grid row and their content fills them.
+ * Type: only the .ds-* scale classes (globals.css). Motion: <LandingMotion> through data attributes.
+ * Wording is from the mockup, except the FAQ answers and the one-line section intros (drafts).
+ */
 
-const stats = [
-  { value: 1, label: "Ayah", sub: "shared each day" },
-  { value: 5, label: "Lenses", sub: "to guide reflection" },
-  { value: 5, label: "Members", sub: "per intimate circle" },
+const ASSETS = "/assests/landing_page_assests"
+const ENTER = "/auth/login" // login lands on /profile (docs/app-flow.md)
+
+const container = "w-full px-4 sm:px-6 lg:px-8 2xl:px-10"
+const nastaliq = "font-[family-name:var(--font-nastaliq)]"
+
+// Section cards: the title sits in a top-left notch; the padding under it matches the notch height.
+const sectionCard = "px-4 pb-4 pt-[4.5rem] sm:px-6 sm:pb-6 lg:px-8 lg:pb-8 lg:pt-[5.25rem]"
+
+const navLinks: MenuLink[] = [
+  { href: "/profile", label: "Create circle" },
+  { href: "#librarian", label: "AI Librarian" },
+  { href: "#vision", label: "Our vision" },
+  { href: "#how", label: "How it works" },
 ]
 
-const features = [
-  {
-    index: "01",
-    title: "Daily Ayah Rhythm",
-    body: "One ayah anchors every circle session. No decisions, no distractions — just a single revealed focus, shared by everyone.",
-  },
-  {
-    index: "02",
-    title: "Five Guided Lenses",
-    body: "Vocabulary, structure, context, audience, and relevance. Each lens unlocks a different dimension of the verse without overwhelming beginners.",
-  },
-  {
-    index: "03",
-    title: "Human Accountability",
-    body: "Your circle of 4–5 real people will notice if you don't show up. No algorithm. No notifications. Just companions.",
-  },
+// The Quran.Foundation family, in the "Powered by" tile. The logo files are the sites' own current ones (from the
+// sites' own pages); each is the dark version, because that tile is paper in both themes.
+const partners = [
+  { name: "Quran.Foundation", href: "https://quran.foundation", logo: "quran-foundation-logo.svg", w: 227, h: 61 },
+  { name: "Quran.com", href: "https://quran.com", logo: "quran-com-logo.svg", w: 237, h: 50 },
+  { name: "QuranReflect", href: "https://quranreflect.com", logo: "quran-reflect-logo.svg", w: 272, h: 70 },
 ]
 
-const miniPanels = [
-  { title: "Read Together", body: "Open the ayah together. No debates, just listening and reading with care." },
-  { title: "Reflect Slowly", body: "Use the lens prompts to slow down, notice structure, and connect meaning." },
-  { title: "Return Tomorrow", body: "One verse a day. Consistency builds depth without burnout." },
+const footerColumns: FooterColumnData[] = [
+  { title: "Platform", links: [{ label: "Create circle", href: "/profile" }, { label: "How it works", href: "#how" }, { label: "AI Librarian", href: "#librarian" }] },
+  { title: "Company", links: [{ label: "Our vision", href: "#vision" },  { label: "Contact us", href: "/contact" }] },
+  LEGAL_COLUMN,
 ]
 
-const librarianHighlights = [
-  {
-    title: "Grounded Answers",
-    body: "Ask about a verse and get help anchored in tafsir, word study, and Quranic source material instead of vague AI summaries.",
-  },
-  {
-    title: "Lens-Aware Guidance",
-    body: "The librarian follows the same daily lens as your circle, so the help stays focused on the exact kind of reflection you are practicing.",
-  },
-  {
-    title: "Sources Included",
-    body: "Every answer points back to the sources it used, so your group can trace the scholarship and keep the reflection honest.",
-  },
+/* ── content ─────────────────────────────────────────────────────────────── */
+
+// the five lenses, named exactly as the app names them (lib/circle-constants.ts)
+const lenses = LENSES.map((l) => LENS_LABELS[l])
+
+const daySteps = [
+  { when: "Read", what: "Everyone in the circle opens the same ayah." },
+  { when: "Study", what: "Look at it through that day’s lens." },
+  { when: "Share", what: "Post one reflection and read the others." },
 ]
 
-const librarianReturns = [
-  "Classical tafsir and verified Quranic references",
-  "Word roots, language clues, and verse connections",
-  "A short study guide that supports - not replaces - your own reflection",
+const howTiles = [
+  { n: "01", title: "Daily Ayah Rhythm", body: "One ayah anchors every circle session. You can also select a specific ayah.", tone: "nested" as const },
+  { n: "02", title: "5 lenses", body: `${lenses.join(", ").replace(/, ([^,]*)$/, ", and $1")}. Each lens unlocks a different dimension.`, tone: "inverse" as const },
+  { n: "03", title: "Human Accountability", body: "Your circle of real people will notice if you don’t show up.", tone: "nested" as const },
+  { n: "04", title: "Librarian AI", body: "Ask grounded questions without outsourcing your reflection.", tone: "nested" as const },
 ]
 
-// ── Stat card — hooks at component level, not inside .map() ───────
-// This was the bug: useCountUp was being called inside stats.map()
-// inside LandingPage — that violates Rules of Hooks.
-// Fix: extract to its own component so the hook call is at the top level.
-function StatCard({ value, label, sub }: { value: number; label: string; sub: string }) {
-  const [count, setCount] = useState(0)
-  const [mounted, setMounted] = useState(false)
-  const rafRef = useRef<number>(0)
+const visionTiles = [
+  { n: "01", icon: CalendarIcon, title: "Daily Habit", sub: "Normalize Tadabbur", body: "Make engaging with the Qur’an a natural part of everyday life." },
+  { n: "02", icon: UsersIcon, title: "Purpose", sub: "Built to Be Used", body: "Designed for real people seeking a deeper relationship with the Qur’an through consistent daily reflection." },
+  { n: "03", icon: GlobeIcon, title: "Global Vision", sub: "A Worldwide Platform", body: "Our ambition is to become the world’s trusted home for Qur’anic study." },
+  { n: "04", icon: TargetIcon, title: "Community", sub: "One Ummah", body: "Bringing together learners, scholars, teachers, institutes, and seekers in one beautiful, trusted ecosystem." },
+]
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMounted(true)
-    const duration = 900
-    const start = performance.now()
-    const tick = (now: number) => {
-      const progress = Math.min((now - start) / duration, 1)
-      const eased = 1 - Math.pow(1 - progress, 3)
-      setCount(Math.round(value * eased))
-      if (progress < 1) rafRef.current = requestAnimationFrame(tick)
-    }
-    rafRef.current = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(rafRef.current)
-  }, [value])
+const librarianBoxes = [
+  { title: "Lens-Aware Guidance", body: "The librarian follows the same daily lens as your circle, so the help stays focused on the exact kind of reflection you are practicing." },
+  { title: "Grounded Answers", body: "Ask about a verse and get help anchored in tafsir, word study, and Qur’anic source material instead of vague AI summaries." },
+  { title: "Source Included", body: "Every answer points back to the sources it used, so your group can trace the scholarship and keep the reflection honest." },
+]
 
-  return (
-    <div className={styles.statCard}>
-      <p className={styles.statValue}>
-        {mounted ? count : value} {label}
-      </p>
-      <p className={styles.statLabel}>{sub}</p>
-    </div>
-  )
+// DRAFT COPY: the mockup shows the questions only. Answers need review before launch.
+const faqLeft = [
+  { q: "What is Al Habl?", a: "Al Habl is a small, daily Qur’an study circle. Each day your circle receives one ayah, and everyone studies it through the same five lenses and shares a reflection." },
+  { q: "Why is it called “Al Habl”?", a: "Al-Habl (الحبل) means “the rope.” It comes from the verse “Hold firmly together to the rope of Allah” (Qur’an 3:103): the idea of holding on to the Qur’an together." },
+  { q: "How is Al Habl different from other Qur’an apps?", a: "Most Qur’an apps are built for reading alone. Al Habl is built for studying together: a small circle, one shared ayah, a structured way to reflect, and a librarian that points to sources instead of replacing your own reflection." },
+]
+const faqRight = [
+  { q: "Is the content trustworthy?", a: "Qur’anic text, translations and tafsir come from the Quran.Foundation API, the ecosystem behind Quran.com. The Librarian shows the sources it used so you can check them, and it never replaces qualified scholars." },
+  { q: "Is Al Habl only for Muslims?", a: "No. Al Habl is for anyone who wants to engage with the Qur’an carefully and respectfully, Muslim and non-Muslim alike." },
+  { q: "Is Al Habl free?", a: "Yes. Studying and reflecting with your circle is free. Any future paid features will be extras, never a gate on the core experience." },
+]
+
+/** Statement paragraph as styled segments; each word becomes a scroll-lit word. */
+type Seg = { text: string; bold?: boolean; italic?: boolean }
+const statement: Seg[] = [
+  { text: "aims to become the" },
+  { text: "central community", bold: true },
+  { text: "and" },
+  { text: "network", bold: true },
+  { text: "for" },
+  { text: "learners", italic: true },
+  { text: "and" },
+  { text: "teachers", italic: true },
+  { text: "of the Qur’an globally. Students, scholars, institutes, and seekers of all backgrounds, Muslim and non-Muslim alike, engaging with the Qur’an through a single, trusted, beautifully-built" },
+  { text: "ecosystem.", bold: true },
+]
+
+const VERSE = "وَاعْتَصِمُوا بِحَبْلِ اللَّهِ جَمِيعًا"
+
+/* ── small local pieces ──────────────────────────────────────────────────── */
+
+function Accent({ children }: { children: ReactNode }) {
+  return <span className="text-ds-accent-text">{children}</span>
 }
 
-// ── Scroll-reveal wrapper ─────────────────────────────────────────
-function Reveal({ children, delay = 0, className = "" }: { children: React.ReactNode; delay?: number; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const inView = useInView(ref, { once: true, margin: "-80px" })
+/** Section title for a top-left notch. It is a real heading and never animates. */
+function NotchTitle({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <motion.div
-      ref={ref}
-      className={className}
-      initial={{ opacity: 0, y: 22 }}
-      animate={inView ? { opacity: 1, y: 0 } : {}}
-      transition={{ duration: 0.7, delay, ease: [0.16, 1, 0.3, 1] }}
-    >
+    // On a phone the title shrinks with the screen so the longest one ("Award-Winning Project", 11.1 times its font size
+    // wide) always leaves the card a stub of top edge and room for the notch's curves, down to a 320px screen.
+    <h2 id={id} className="ds-display-md px-2 pb-1 text-ds-text max-sm:text-[min(1.5rem,calc((100vw-8rem)/11.1))]">
       {children}
-    </motion.div>
+    </h2>
   )
 }
 
-// ── Main component ────────────────────────────────────────────────
-export function LandingPage() {
-  const [scrolled, setScrolled] = useState(false)
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24)
-    onScroll()
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => window.removeEventListener("scroll", onScroll)
-  }, [])
-
+/** One line to the right of the notch so the top of a section card holds content, not blank room. */
+function NotchAside({ children }: { children: ReactNode }) {
   return (
-    <div className={styles.pageShell}>
-      <div className={styles.backgroundAura} aria-hidden="true" />
-      <div className={styles.gridGlow} aria-hidden="true" />
+    <p className="ds-small mb-5 hidden max-w-[24rem] text-ds-muted-on-card lg:ml-auto lg:block lg:text-right">{children}</p>
+  )
+}
 
-      {/* ── Nav ── */}
-      <header className={styles.topBar}>
-        <div className={`${styles.navBar} ${scrolled ? styles.navBarScrolled : ""}`}>
-          <div>
-            <Link href="/" className={styles.brand}>Al-Habl</Link>
-            <p className={styles.brandMeta}>Quranic Circle Platform</p>
-          </div>
-          <nav className={styles.navActions}>
-            <ThemeToggle />
-            <Link href="/auth/login" className="button-secondary">
-              Enter the Circle
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      {/* ── Hero ── */}
-      <section className={styles.heroSection}>
-        <div className={styles.heroGrid}>
-
-          {/* Copy */}
-          <motion.div
-            className={styles.heroCopy}
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <p className={styles.eyebrow}>Your daily rope · Ali ʿImrān 3:103</p>
-
-            <h1 className={styles.heroTitle} aria-label={heroWords.join(" ")}>
-              {heroWords.map((word, i) => (
-                <motion.span
-                  key={`${word}-${i}`}
-                  className={styles.wordMask}
-                  initial={{ y: "120%", opacity: 0 }}
-                  animate={{ y: "0%", opacity: 1 }}
-                  transition={{ delay: i * 0.075, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                >
-                  <span className={`${styles.word} ${word === "rope" ? styles.highlight : ""}`}>
-                    {word}
+/** Hero headline: letters rise from a mask (intro only). Real text stays available to readers. */
+function HeroTitle({ text }: { text: string }) {
+  return (
+    <h1 id="hero-title" className="ds-display-xl">
+      <span className="sr-only">{text}</span>
+      <span aria-hidden="true" className="block">
+        {text.split(" ").map((word, w, arr) => (
+          <span key={w}>
+            <span className="inline-block whitespace-nowrap">
+              {word.split("").map((ch, c) => (
+                <span key={c} className="inline-block overflow-hidden pb-[0.1em] align-bottom">
+                  <span data-gsap-hide="hero-char" className="inline-block">
+                    {ch}
                   </span>
-                  {i < heroWords.length - 1 ? "\u00A0" : ""}
-                </motion.span>
+                </span>
               ))}
-            </h1>
+            </span>
+            {w < arr.length - 1 ? " " : null}
+          </span>
+        ))}
+      </span>
+    </h1>
+  )
+}
 
-            <motion.p
-              className={styles.heroBody}
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.55, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            >
-              Al-Habl keeps a small circle of believers aligned on the same ayah, the same lenses,
-              and the same rhythm. When you need help going deeper, a study librarian AI surfaces
-              grounded scholarship without taking over your reflection.
-            </motion.p>
+/* ── page ────────────────────────────────────────────────────────────────── */
 
-            <motion.div
-              className={styles.heroActions}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.68, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <Link href="/auth/login" className="button-primary">Enter the Circle →</Link>
-              <Link href="#how" className="button-secondary">See the rhythm</Link>
-            </motion.div>
-
-            {/* Stats — each StatCard is its own component, hooks are fine */}
-            <motion.div
-              className={styles.statRow}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.8, duration: 0.6 }}
-            >
-              {stats.map((s) => (
-                <StatCard key={s.label} value={s.value} label={s.label} sub={s.sub} />
+export function LandingPage() {
+  return (
+    <LandingMotion>
+      <div className="min-h-screen overflow-x-clip bg-ds-page text-ds-text">
+        {/* Header */}
+        <header data-gsap-hide="hero-header" className={cn(container, "flex items-center gap-3 pt-4 md:gap-8 xl:pt-6")}>
+          <Link href="/" aria-label="Al Habl, home" className="ds-focus -my-4 block w-[112px] shrink-0 rounded-md sm:w-[170px] md:-my-7 lg:w-[220px]">
+            <Logo width={240} priority fluid />
+          </Link>
+          <NavPill label="Primary" size="lg" className="ml-auto min-w-0 justify-end">
+            <div data-nav-links className="relative hidden items-center gap-8 xl:flex">
+              {navLinks.map((l) => (
+                <NavPillLink key={l.href} href={l.href} data-nav-link={l.href}>
+                  {l.label}
+                </NavPillLink>
               ))}
-            </motion.div>
-          </motion.div>
-
-          {/* Panel */}
-          <motion.div
-            className={styles.heroPanel}
-            initial={{ opacity: 0, y: 20, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ delay: 0.2, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <p className={styles.panelKicker}>Today in the circle</p>
-            <div className={styles.panelVerse}>
-              <p className={styles.panelVerseRef}>Al-Imran · 3:103</p>
-              <p
-                className={styles.panelVerseArabic}
-                dir="rtl"
-                translate="no"
-              >
-                وَاعْتَصِمُوا بِحَبْلِ اللَّهِ جَمِيعًا
-              </p>
-              <p className={styles.panelVerseBody}>
-                &ldquo;Hold firmly to the rope of Allah all together and do not become divided.&rdquo;
-              </p>
+              <span data-nav-indicator aria-hidden="true" />
             </div>
-            <div className={styles.pillarList}>
-              {[
-                { label: "1 Ayah", detail: "One ayah chosen for every circle, shared at the same time." },
-                { label: "5 Lenses", detail: "Guided prompts that keep reflection focused and gentle." },
-                { label: "5 Companions", detail: "A small trusted group that helps you return each day." },
-              ].map((p) => (
-                <div key={p.label} className={styles.pillarItem}>
-                  <p className={styles.pillarLabel}>{p.label}</p>
-                  <p className={styles.pillarDetail}>{p.detail}</p>
-                </div>
-              ))}
+            <div className="flex items-center gap-1 sm:gap-3">
+              {/* wrapper owns the breakpoint: on phones Log in lives in the menu */}
+              <span className="hidden sm:block">
+                <Button href={ENTER} variant="outline" size="md" icon={<LogInIcon size={18} />}>
+                  Log in
+                </Button>
+              </span>
+              <InstallApp variant="nav" />
+              <ThemeSwitch size="md" variant="ghost" />
+              <MobileMenu links={navLinks} enterHref={ENTER} />
             </div>
-          </motion.div>
+          </NavPill>
+        </header>
 
-        </div>
-      </section>
-
-      {/* ── Features ── */}
-      <section className={styles.sectionBlock} id="how">
-        <Reveal className={styles.sectionHeader}>
-          <p className={styles.sectionKicker}>How it works</p>
-          <h2 className={styles.sectionTitle}>A gentle structure for daily return</h2>
-          <p className={styles.sectionBody}>
-            We keep everything small and intentional. No feeds, no endless content —
-            just a daily verse and a place to show up for each other.
-          </p>
-        </Reveal>
-        <div className={styles.featureGrid}>
-          {features.map((feature, idx) => (
-            <Reveal key={feature.index} delay={idx * 0.08}>
-              <div className={styles.featureCard}>
-                <p className={styles.featureIndex}>{feature.index}</p>
-                <h3 className={styles.featureTitle}>{feature.title}</h3>
-                <p className={styles.featureBody}>{feature.body}</p>
+        <main className={cn(container, "flex flex-col gap-8 pb-16 pt-8 md:gap-14 md:pb-24")}>
+          {/* Hero: what it is, who it is for, one action */}
+          <section aria-labelledby="hero-title" className="grid gap-4 lg:grid-cols-12 lg:grid-rows-[1fr_auto] lg:gap-6">
+            <Card
+              data-gsap-hide="hero-card"
+              data-hero-main
+              className="flex flex-col justify-between gap-8 p-6 pb-24 sm:p-8 sm:pb-24 lg:col-span-7 lg:row-span-2 lg:p-10 lg:pb-24"
+              notchPosition="bottom-left"
+              notchTight
+              notch={
+                <Button href={ENTER} size="lg" icon={<ArrowRightIcon size={24} />} data-gsap-hide="hero-notch">
+                  Start a circle
+                </Button>
+              }
+            >
+              <div className="flex flex-col gap-5">
+                <p data-gsap-hide="hero-fade" className="ds-eyebrow uppercase text-ds-accent-text">
+                  Daily Qur’an study circle
+                </p>
+                <HeroTitle text="Study one ayah a day, together." />
+                <p data-gsap-hide="hero-fade" className="ds-body-lg max-w-[34rem] text-ds-muted-on-card">
+                  Join a circle of four or five people. Each day you get one ayah, look at it through five lenses, and
+                  share what you found with the others. A study librarian AI points to sources without taking over your
+                  reflection.
+                </p>
+                <a
+                  data-gsap-hide="hero-fade"
+                  href="#how"
+                  className="ds-focus ds-body-lg inline-flex min-h-11 w-fit items-center rounded-sm font-semibold underline underline-offset-[6px]"
+                >
+                  See how a day works
+                </a>
               </div>
-            </Reveal>
-          ))}
-        </div>
-      </section>
+              {/* facts, not buttons: plain number + label pairs on a drawn rule */}
+              <div data-gsap-hide="hero-fade">
+                <span data-draw-line aria-hidden="true" className="block h-px w-full origin-left bg-ds-border" />
+                <dl className="mt-5 grid grid-cols-3 gap-4">
+                  {[
+                    { big: "1 ayah", small: "every day" },
+                    { big: "4–5 people", small: "in each circle" },
+                    { big: "5 lenses", small: "to study it" },
+                  ].map((t) => (
+                    <div key={t.big}>
+                      <dt className="ds-display-sm text-ds-accent-text sm:text-[1.5rem]">{t.big}</dt>
+                      <dd className="ds-small mt-1 text-ds-muted-on-card">{t.small}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </Card>
 
-      {/* ── Dual panel ── */}
-      <section className={styles.sectionBlock}>
-        <div className={styles.dualPanel}>
-          <Reveal className={styles.contentPanel}>
-            <p className={styles.sectionKicker}>Circle rhythm</p>
-            <h3 className={styles.sectionTitle}>What a day inside Al-Habl feels like</h3>
-            <p className={styles.sectionBody}>
-              Every day is the same simple arc. Read, reflect, respond, and return.
-              The design is quiet so the Quran can be loud.
-            </p>
-            <div className={styles.miniGrid}>
-              {miniPanels.map((panel) => (
-                <div key={panel.title} className={styles.miniCard}>
-                  <p className={styles.miniTitle}>{panel.title}</p>
-                  <p className={styles.miniBody}>{panel.body}</p>
-                </div>
-              ))}
-            </div>
-          </Reveal>
-          <Reveal delay={0.1} className={styles.quotePanel}>
-            <p className={styles.quoteMark}>&ldquo;</p>
-            <p className={styles.quoteText}>
-              The circle is not a class. It is a covenant: to show up with the ayah,
-              again and again, until it rewrites us.
-            </p>
-            <p className={styles.panelKicker} style={{ marginTop: "1rem" }}>Circle ethos</p>
-          </Reveal>
-        </div>
-      </section>
-
-      <section className={styles.sectionBlock} id="librarian">
-        <div className={styles.dualPanel}>
-          <Reveal className={styles.contentPanel}>
-            <p className={styles.sectionKicker}>Study Librarian AI</p>
-            <h3 className={styles.sectionTitle}>Ask grounded questions without outsourcing your reflection</h3>
-            <p className={styles.sectionBody}>
-              When a verse opens a harder question, the librarian searches verified Quranic material
-              and classical scholarship through the lens you selected. It helps you study deeper,
-              then hands the final reflection back to you.
-            </p>
-            <div className={styles.miniGrid}>
-              {librarianHighlights.map((item) => (
-                <div key={item.title} className={styles.miniCard}>
-                  <p className={styles.miniTitle}>{item.title}</p>
-                  <p className={styles.miniBody}>{item.body}</p>
-                </div>
-              ))}
-            </div>
-          </Reveal>
-          <Reveal delay={0.1} className={styles.librarianPanel}>
-            <p className={styles.panelKicker}>Inside the answer</p>
-            <div className={styles.librarianPrompt}>
-              <span className={styles.librarianBadge}>Language lens</span>
-              <p className={styles.librarianQuestion}>
-                Why is the image of the rope used here, and what do the scholars highlight about it?
+            {/* the verse and the five lenses: the one paper tile in the hero */}
+            <Card
+              tone="inverse"
+              data-gsap-hide="hero-card"
+              data-hero-verse
+              className="flex flex-col gap-4 border border-ds-ink/15 p-6 sm:p-8 lg:col-span-5"
+            >
+              <p lang="ar" dir="rtl" className="ds-arabic">
+                {"وَاعْتَصِمُوا "}
+                <span
+                  data-sweep
+                  className="text-ds-gold-700"
+                  style={{
+                    backgroundImage: "linear-gradient(currentColor, currentColor)",
+                    backgroundRepeat: "no-repeat",
+                    backgroundPosition: "100% 100%",
+                    backgroundSize: "0% 3px",
+                    paddingBottom: "0.1em",
+                  }}
+                >
+                  {"بِحَبْلِ اللَّهِ"}
+                </span>
+                {" جَمِيعًا"}
               </p>
-            </div>
-            <div className={styles.librarianList}>
-              {librarianReturns.map((item) => (
-                <div key={item} className={styles.librarianListItem}>
-                  <span className={styles.librarianBullet} aria-hidden="true" />
-                  <p>{item}</p>
-                </div>
-              ))}
-            </div>
-            <p className={styles.librarianNote}>
-              The librarian surfaces scholarship and sources. Your own reflection still belongs to you.
-            </p>
-          </Reveal>
-        </div>
-      </section>
+              <p data-gsap-hide="hero-fade" className="ds-display-sm">
+                Hold firmly together to the rope of Allah
+              </p>
+              <ol data-gsap-hide="hero-fade" className="mt-1 flex flex-1 list-none flex-col border-t border-ds-ink/15">
+                {lenses.map((l, i) => (
+                  <li key={l} className="flex flex-1 items-center gap-4 border-b border-ds-ink/15 py-2">
+                    <span className="ds-eyebrow w-5 text-ds-gold-700">{i + 1}</span>
+                    <span className="ds-title font-medium">{l}</span>
+                  </li>
+                ))}
+              </ol>
+            </Card>
 
-      {/* ── CTA banner ── */}
-      <section className={styles.sectionBlock}>
-        <Reveal>
-          <div className={styles.ctaBanner}>
-            <h2 className={styles.ctaTitle}>Ready to hold the rope together?</h2>
-            <p className={styles.ctaBody}>
-              Create a circle in minutes. Invite your companions. The first ayah drops tomorrow.
-            </p>
-            <Link href="/auth/login" className="button-primary">
-              Start Your Circle →
-            </Link>
-          </div>
-        </Reveal>
-      </section>
+            {/* proof and sign-in, side by side */}
+            <Card
+              data-gsap-hide="hero-fade"
+              className="grid sm:grid-cols-2 lg:col-span-5"
+              aria-label="Recognition and sign-in"
+            >
+              <div className="flex flex-col justify-between gap-3 p-6 sm:p-7 sm:pr-6">
+                <p className="ds-display-md text-ds-accent-text">2nd place</p>
+                <p className="ds-small text-ds-muted-on-card">Qur’an Hackathon, among 450+ submissions.</p>
+              </div>
+              <div className="flex flex-col justify-between gap-3 border-t border-ds-border p-6 sm:border-l sm:border-t-0 sm:p-7">
+                <p className="ds-title">Sign in with your Quran.Foundation account</p>
+                <p className="ds-small text-ds-muted-on-card">No separate password to create.</p>
+              </div>
+            </Card>
+          </section>
 
-      {/* ── Footer ── */}
-      <footer className={styles.footer}>
-        <div className={styles.footerGrid}>
+          {/* How it works */}
+          <section id="how" aria-labelledby="how-title" className="scroll-mt-8">
+            <Card className={sectionCard} notchPosition="top-left" notch={<NotchTitle id="how-title">How it works</NotchTitle>}>
+              <NotchAside>One ayah, five lenses, and a circle that notices you.</NotchAside>
+              <div className="grid gap-4 lg:grid-cols-[5fr_7fr] lg:gap-5">
+                <Card tone="nested" radius="md" className="flex flex-col justify-between gap-6 p-6 lg:p-8">
+                  <p className="ds-display-lg">
+                    A gentle structure for <Accent>daily return</Accent>
+                  </p>
+                  <ol className="flex list-none flex-col border-t border-ds-border">
+                    {daySteps.map((s) => (
+                      <li key={s.when} className="grid grid-cols-[5rem_1fr] items-baseline gap-3 border-b border-ds-border py-3">
+                        <span className="ds-eyebrow uppercase text-ds-accent-text">{s.when}</span>
+                        <span className="ds-body">{s.what}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </Card>
+                <ul className="grid list-none gap-4 sm:grid-cols-2 lg:gap-5">
+                  {howTiles.map((t) => (
+                    <li key={t.title} className="contents">
+                      <Card
+                        tone={t.tone}
+                        radius="md"
+                        notchPosition="top-right"
+                        notchTone="surface"
+                        notch={<span className="ds-eyebrow px-3 text-ds-accent-text">{t.n}</span>}
+                        className="flex h-full flex-col gap-3 p-6 pt-10"
+                      >
+                        <h3 className="ds-display-sm">{t.title}</h3>
+                        <p className={cn("ds-body", t.tone === "inverse" ? "font-medium" : "text-ds-muted-on-card")}>{t.body}</p>
+                      </Card>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </Card>
+          </section>
+
+          {/* Our vision: the card stays put; only the tiles inside it travel sideways (desktop) */}
+          {/* plain block wrapper: ScrollTrigger cannot add pin spacing to a direct flex child */}
           <div>
-            <p className={styles.footerBrand}>Al-Habl</p>
-            <p className={styles.footerCopy}>
-              A disciplined Quran circle for companions who return daily.
-              Built with reverence and simplicity.
-            </p>
+            <section id="vision" aria-labelledby="vision-title" data-hscroll className="scroll-mt-8">
+              <Card className={sectionCard} notchPosition="top-left" notch={<NotchTitle id="vision-title">Our vision</NotchTitle>}>
+                <NotchAside>What we are building toward, and who it is for.</NotchAside>
+                <div data-hscroll-viewport>
+                  <ul data-hscroll-track className="grid list-none gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {visionTiles.map((t) => {
+                      const Icon = t.icon
+                      return (
+                        <li key={t.title}>
+                          <Card
+                            data-tile
+                            data-reveal-tile
+                            tone="nested"
+                            radius="md"
+                            notchPosition="top-right"
+                            notchTone="surface"
+                            notch={<Icon size={26} className="mx-1.5 text-ds-accent-icon" />}
+                            className="flex h-full flex-col gap-3 p-6 pt-10 sm:min-h-[16rem] lg:min-h-[20rem]"
+                          >
+                            <h3 className="ds-display-sm">{t.title}</h3>
+                            <p className="ds-title text-ds-accent-text">{t.sub}</p>
+                            <p className="ds-body-lg text-ds-muted-on-card">{t.body}</p>
+                            <p aria-hidden="true" className="ds-display-xl mt-auto pt-2 text-ds-text-on-card/15">
+                              {t.n}
+                            </p>
+                          </Card>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              </Card>
+            </section>
           </div>
-          <div className={styles.footerLinks}>
-            <Link href="/auth/login">Sign in</Link>
-            <Link href="/onboarding">Create a circle</Link>
-            <Link href="#how">How it works</Link>
-            <Link href="#librarian">Study Librarian AI</Link>
+
+          {/* Statement, award and librarian stack over each other (desktop) */}
+          <div data-stack className="flex flex-col gap-8 md:gap-14">
+            {/* Statement */}
+            <div data-stack-panel className="relative">
+              <div data-stack-dim aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 bg-ds-page opacity-0" />
+              <section aria-label="Our ambition">
+                {/* One surface, like the mockup: the text on the left, the calligraphy and rope on the right,
+                    the notch bottom-left. The illustration reaches the card's edges, so nothing sits empty. */}
+                <Card
+                  className="grid overflow-hidden lg:grid-cols-[1.3fr_1fr]"
+                  notchPosition="bottom-left"
+                  notch={
+                    <p className="ds-lead px-5 py-2 italic text-ds-text">
+                      <strong>Faith</strong> meets <strong>technology</strong>
+                    </p>
+                  }
+                >
+                  {/* The text keeps clear of the rope on its right below lg (the rope hangs at the card's right edge there) */}
+                  <p data-words className="ds-lead pb-4 pl-6 pr-14 pt-8 sm:pl-8 sm:pr-16 lg:p-12 lg:pb-28">
+                    <span
+                      data-word
+                      className="font-[family-name:var(--font-display)] text-[1.55em] font-medium leading-none text-ds-accent-text"
+                    >
+                      Al-Habl
+                    </span>{" "}
+                    {statement.map((seg, i) =>
+                      seg.text.split(" ").map((w, j) => (
+                        <span key={`${i}-${j}`}>
+                          <span data-word className={cn(seg.bold && "font-bold", seg.italic && "italic")}>
+                            {w}
+                          </span>{" "}
+                        </span>
+                      ))
+                    )}
+                  </p>
+                  {/* The rope hangs from the card's top edge (its top end is flush with the image), on desktop in the right column and
+                      on a phone at the right edge beside the text, so it is anchored the same way everywhere and never floats. The
+                      shaft sits about 28px from the edge; the picture's own empty margin is why the box reaches past the card (the
+                      card clips it). */}
+                  <Image
+                    src={`${ASSETS}/rope 1.png`}
+                    alt=""
+                    aria-hidden="true"
+                    width={190}
+                    height={223}
+                    className="pointer-events-none absolute -right-2.5 top-0 h-auto w-24 origin-top lg:right-[3%] lg:w-[clamp(96px,10vw,170px)]"
+                  />
+                  {/* Below lg the calligraphy is an ordinary block under the text, right-aligned under the rope, not a positioned
+                      box. The Noto Nastaliq glyphs of this word are about 2.1 times the font size tall and 1.9 times wide, and they
+                      overhang a normal line box (by half a font size and more), so the line height is 2.05 (the ink sits inside the
+                      block) and the bottom padding is the notch's height plus a little (the ink stays clear of it). On lg it is back
+                      in the right column, centred top to bottom with room to spare, so the card's edge never touches it (the ink
+                      sits 0.055em above the middle of its line box, hence the small shift) and sized from the column's height
+                      (a size container, so 36cqh is 36% of the card's height), not from the screen width: the card gets shorter on
+                      a very wide screen, where a width-based size ran into its top and bottom edges. It is faded with opacity on
+                      the whole word: a transparent text colour paints the places where letters overlap twice, which showed as
+                      lighter dots. */}
+                  <div aria-hidden="true" className="relative pb-16 lg:pb-0 lg:[container-type:size]">
+                    <p
+                      lang="ur"
+                      dir="rtl"
+                      className={cn(
+                        nastaliq,
+                        "pointer-events-none select-none pr-4 text-[clamp(4.5rem,21vw,6.5rem)] font-medium leading-[2.05] text-ds-text-on-card opacity-[0.15]",
+                        "lg:absolute lg:right-[18%] lg:top-1/2 lg:translate-y-[calc(-50%+0.055em)] lg:p-0 lg:text-[min(9.5rem,36cqh)] lg:leading-[1.25]"
+                      )}
+                    >
+                      {"الحبل"}
+                    </p>
+                  </div>
+                </Card>
+              </section>
+            </div>
+
+            {/* Award: the page's one gold highlight */}
+            <div data-stack-panel className="relative">
+              <div data-stack-dim aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 bg-ds-page opacity-0" />
+              <section id="award" aria-labelledby="award-title" className="scroll-mt-8">
+                <Card className={sectionCard} notchPosition="top-left" notch={<NotchTitle id="award-title">Award-Winning Project</NotchTitle>}>
+                  <NotchAside>Recognition for the idea, and the platform it runs on.</NotchAside>
+                  <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr] lg:gap-5">
+                    <Card
+                      tone="gold"
+                      radius="md"
+                      className="flex flex-col justify-between gap-4 p-6 sm:p-8"
+                      notchPosition="top-right"
+                      notchTone="surface"
+                      notchClassName="max-sm:hidden"
+                      notch={<p className="ds-display-sm whitespace-nowrap px-3 text-ds-accent-text">Qur&apos;an Hackathon Winner</p>}
+                    >
+                      <p className="ds-display-sm sm:pt-3">2nd Place</p>
+                      <p className="ds-title sm:hidden">Qur&apos;an Hackathon Winner</p>
+                      <p className="ds-display-md text-ds-ink">
+                        Selected as the <span className="text-ds-white">2nd-place winner</span> among{" "}
+                        <span className="text-ds-white">
+                          <span data-count="450">450</span>+ submissions
+                        </span>{" "}
+                        and{" "}
+                        <span className="text-ds-white">
+                          <span data-count="670">670</span>+ builders
+                        </span>{" "}
+                        from around the world.
+                      </p>
+                    </Card>
+                    <Card tone="inverse" radius="md" className="flex flex-col justify-between gap-5 p-6 sm:p-8">
+                      <h3 className="ds-display-sm">Powered by Quran.Foundation</h3>
+                      {/* the three current brand logos, each a link to its own site (they open in a new tab) */}
+                      <ul className="flex list-none flex-col gap-3">
+                        {partners.map((l) => (
+                          <li key={l.href}>
+                            <a
+                              href={l.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="ds-focus flex min-h-16 items-center justify-between gap-4 rounded-ds-inner border border-ds-ink/15 px-5 py-3 text-ds-ink no-underline transition-colors hover:bg-ds-ink/5"
+                            >
+                              <Image src={`${ASSETS}/${l.logo}`} alt={l.name} width={l.w} height={l.h} className="h-auto w-full max-w-44" />
+                              <ExternalLinkIcon size={18} className="shrink-0 text-ds-muted" />
+                              <span className="sr-only">(opens in a new tab)</span>
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="ds-small">
+                        <em>Al-Habl</em> runs on <strong><em>Quran.Foundation&apos;s</em></strong>{" "}open API ecosystem, bringing you
+                        authentic Qur&apos;anic text, translations, and tools. Signing in links your account to Quran.com and
+                        Quran Reflect, so your reflections and activity stay connected across the ecosystem.
+                      </p>
+                    </Card>
+                  </div>
+                </Card>
+              </section>
+            </div>
+
+            {/* Study Librarian AI */}
+            <div data-stack-panel className="relative">
+              <section id="librarian" aria-labelledby="librarian-title" className="scroll-mt-8">
+                <Card className={sectionCard} notchPosition="top-left" notch={<NotchTitle id="librarian-title">Study Librarian AI</NotchTitle>}>
+                  <NotchAside>Help with sources, never a replacement for your reflection.</NotchAside>
+                  <div className="grid gap-4 lg:grid-cols-[1fr_1.1fr] lg:gap-5">
+                    <Card tone="nested" radius="md" className="flex flex-col gap-5 p-6 sm:p-8">
+                      <p className="ds-display-md">
+                        <Accent>Ask grounded</Accent> questions without outsourcing your <Accent>reflection</Accent>
+                      </p>
+                      <p className="ds-body text-ds-muted-on-card">
+                        Librarian AI helps you find the right ayah, tafsir, or topic to explore next, built on
+                        Quran.Foundation&apos;s Qur&apos;an MCP, so every answer stays rooted in authentic sources, never
+                        guesswork.
+                      </p>
+                      {/* an example question: the one paper tile in this section */}
+                      <Card tone="inverse" radius="md" data-librarian-box className="mt-auto flex flex-col gap-2 p-5">
+                        <h3 className="ds-eyebrow uppercase text-ds-gold-700">{LENS_LABELS.vocabulary} · example question</h3>
+                        <p className="ds-title font-medium">Why is the image of the rope used here, and what do the scholars highlight about it?</p>
+                      </Card>
+                    </Card>
+                    <div className="grid gap-4 lg:grid-rows-3 lg:gap-5">
+                      {librarianBoxes.map((b) => (
+                        <Card key={b.title} tone="nested" radius="md" data-librarian-box className="flex flex-col justify-center gap-1.5 p-5 sm:p-6">
+                          <h3 className="ds-display-sm text-ds-accent-text">{b.title}</h3>
+                          <p className="ds-body text-ds-muted-on-card">{b.body}</p>
+                        </Card>
+                      ))}
+                    </div>
+                  </div>
+                </Card>
+              </section>
+            </div>
           </div>
-        </div>
-      </footer>
-    </div>
+
+          {/* FAQ: neutral rows; the open one is marked by the accent */}
+          <section id="faq" aria-labelledby="faq-title" className="scroll-mt-8">
+            <Card className={sectionCard} notchPosition="top-left" notch={<NotchTitle id="faq-title">Frequently asked</NotchTitle>}>
+              <NotchAside>Short answers to the questions people ask first.</NotchAside>
+              <div className="grid gap-3 lg:grid-cols-2 lg:gap-5">
+                {[faqLeft, faqRight].map((col, i) => (
+                  <div key={i} className="flex flex-col gap-3">
+                    {col.map((f) => (
+                      <Disclosure key={f.q} size="md" title={<span className="ds-title">{f.q}</span>}>
+                        <p className="ds-small text-ds-muted-on-card">{f.a}</p>
+                      </Disclosure>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </section>
+
+          {/* Closing call to action: the action sits in the notch */}
+          <section aria-labelledby="cta-title">
+            <Card
+              className="flex flex-col gap-6 p-6 sm:p-8 lg:p-10"
+              notch={
+                <Button href={ENTER} size="lg" icon={<ArrowRightIcon size={24} />}>
+                  Start a circle
+                </Button>
+              }
+              notchTight
+              notchClassName="max-md:hidden"
+            >
+              <div className="flex flex-col items-start gap-6 md:flex-row md:items-center md:justify-between">
+                <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:gap-7">
+                  <span className="flex h-[112px] w-[112px] shrink-0 items-center justify-center rounded-full border border-ds-border bg-ds-card-nested">
+                    <Logo alwaysWhite width={104} />
+                  </span>
+                  <div>
+                    <h2 id="cta-title" className="ds-display-lg">Ready to Begin?</h2>
+                    <p className="ds-body-lg mt-1.5 italic text-ds-muted-on-card">Helping You Hold Firm.</p>
+                  </div>
+                </div>
+                <p lang="ar" dir="rtl" className="ds-arabic text-ds-accent-text">
+                  {VERSE}
+                </p>
+              </div>
+              {/* sits beside the notch, so the bottom of the card carries content too */}
+              <p className="ds-body-lg flex items-end text-ds-muted-on-card md:min-h-[4.5rem] md:max-w-[34rem]">
+                One ayah a day. A small circle that notices you. Five lenses to study it.
+              </p>
+              <div className="md:hidden">
+                <Button href={ENTER} size="lg" icon={<ArrowRightIcon size={24} />}>
+                  Start a circle
+                </Button>
+              </div>
+            </Card>
+          </section>
+        </main>
+
+        {/* Footer (full-bleed) */}
+        <SiteFooter columns={footerColumns} />
+      </div>
+    </LandingMotion>
   )
 }

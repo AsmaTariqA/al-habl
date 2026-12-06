@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>You're offline | Al-Habl</title>
+  <!--
+    The page the service worker (public/sw.js) shows when a page cannot be loaded. It is a plain file outside the app's
+    build, so it cannot use the app's CSS variables: the colours below are the palette written out (ink #1b1a1a,
+    paper #f5f2f2, near-black #0c0b0b, gold #c9a84c, muted #b4afaa). Keep them equal to globals.css.
+  -->
+  <script>
+    // same rule as the app: the stored theme, else dark
+    try {
+      var theme = localStorage.getItem('al-habl-theme');
+      if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+    } catch (e) {}
+  </script>
+  <style>
+    :root { --page: #0c0b0b; --card: #1b1a1a; --on-card: #f5f2f2; --muted: #b4afaa; --gold: #c9a84c; color-scheme: dark; }
+    [data-theme="light"] { --page: #f5f2f2; color-scheme: light; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: flex; align-items: center; justify-content: center; padding: 24px;
+      background: var(--page); color: var(--on-card);
+      font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { width: 100%; max-width: 420px; padding: 32px 28px; border-radius: 32px; background: var(--card); color: var(--on-card); text-align: center; }
+    img { display: block; width: 88px; height: 88px; margin: 0 auto 20px; }
+    h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.25; font-weight: 700; }
+    p { margin: 0 0 24px; color: var(--muted); }
+    button {
+      min-height: 48px; padding: 0 28px; border: 0; border-radius: 999px; cursor: pointer;
+      background: var(--gold); color: #1b1a1a; font: inherit; font-weight: 600;
+    }
+    button:hover { background: #d2b562; }
+    button:focus-visible { outline: 3px solid #f5f2f2; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/icons/icon-192.png" alt="" width="88" height="88">
+    <h1>You're offline</h1>
+    <p>Al-Habl needs a connection to bring you today's ayah and your circle. Check your connection and try again.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </main>
+</body>
+</html>

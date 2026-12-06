@@ -1,6 +1,10 @@
 export const MS_PER_DAY = 86_400_000
 export const LAUNCH_DATE = new Date("2026-04-06T00:00:00.000Z")
 
+/** Quran.Foundation notes: the body must be 6–10,000 characters. Anything shorter is a 422 (MIN_LENGTH) and is never saved. */
+export const NOTE_MIN_LENGTH = 6
+export const NOTE_MAX_LENGTH = 10_000
+
 export const LENSES = [
   "vocabulary",
   "structure",

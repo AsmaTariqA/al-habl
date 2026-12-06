@@ -1,6 +1,6 @@
 import { getClientAccessToken } from "@/lib/client-access"
 import {
-  getActivityDays,
+  getActivityStats,
   getBookmarks,
   getCollections,
   getGoals,
@@ -8,7 +8,7 @@ import {
   getRoom,
   getRoomMembers,
   getRoomPosts,
-  getStreaks,
+  getStreakOverview,
   getUserProfile,
   getUserRooms,
 } from "@/lib/qf-api"
@@ -21,10 +21,22 @@ export async function qfProfileQueryFn() {
   return getUserProfile(token).catch(() => null)
 }
 
+export async function qfGoalsQueryFn() {
+  const token = await getClientAccessToken()
+  if (!token) return []
+  return getGoals(token).catch(() => [])
+}
+
 export async function qfStreaksQueryFn() {
   const token = await getClientAccessToken()
   if (!token) return null
-  return getStreaks(token).catch(() => null)
+  return getStreakOverview(token).catch(() => null)
+}
+
+export async function qfActivityQueryFn() {
+  const token = await getClientAccessToken()
+  if (!token) return []
+  return getActivityStats(token, 84).catch(() => [])
 }
 
 export async function qfRoomQueryFn(roomId: string) {
@@ -51,8 +63,6 @@ export async function qfPostsQueryFn(roomId: string) {
 }
 
 export type ProfileExtrasResult = {
-  activityDays: Awaited<ReturnType<typeof getActivityDays>>
-  goals: Awaited<ReturnType<typeof getGoals>>
   bookmarks: Awaited<ReturnType<typeof getBookmarks>>
   collections: Awaited<ReturnType<typeof getCollections>>
   notes: Awaited<ReturnType<typeof getNotes>>
@@ -65,10 +75,8 @@ export async function qfProfileExtrasQueryFn(): Promise<ProfileExtrasResult | nu
   const token = await getClientAccessToken()
   if (!token) return null
 
-  const [activityData, goalsData, bookmarks, collections, notes, rooms] =
+  const [bookmarks, collections, notes, rooms] =
     await Promise.all([
-      getActivityDays(token).catch(() => null),
-      getGoals(token).catch(() => null),
       getBookmarks(token).catch(() => null),
       getCollections(token).catch(() => null),
       getNotes(token).catch(() => null),
@@ -93,8 +101,6 @@ export async function qfProfileExtrasQueryFn(): Promise<ProfileExtrasResult | nu
   ).length
 
   return {
-    activityDays: activityData ?? [],
-    goals: goalsData ?? [],
     bookmarks: bookmarks ?? [],
     collections: collections ?? [],
     notes: notes ?? [],

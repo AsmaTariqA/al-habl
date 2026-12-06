@@ -1,67 +1,69 @@
-PROMPT FOR CLAUDE CODE — Fix AppShell Responsive Layout Bugs
+# CLAUDE.md
 
-CONTEXT:
-The file is src/components/circle/AppShell.tsx (or wherever it actually 
-lives in this repo — locate it first). It renders a left sidebar, a 
-center content column, and an optional right panel (used on the Circle 
-page for the members list).
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-BUGS TO FIX (reproduce by resizing the browser window through these 
-widths — especially watch the range 900px–1280px):
+## What this is
 
-1. BUG: Right panel (Circle Members list) disappears between roughly 
-   900px–1280px width. It currently only shows via an `xl:flex` class 
-   (1280px+), so in the 900–1279px range it's not rendered as a side 
-   panel — but it's ALSO not correctly appearing in its "stacked below 
-   content" fallback position. Instead it seems to render awkwardly 
-   after/inside the wrong part of the layout (reported as appearing 
-   "before/after the reflection box" unpredictably). 
-   
-   FIX: There should be exactly two states, with no gap between them:
-   - Below 1280px (xl): right panel renders as a full-width block, 
-     clearly stacked BELOW all main content (after the reflection 
-     composer, as the last element on the page)
-   - At 1280px+ (xl): right panel renders as a fixed-width column to 
-     the right of center content
-   Audit the current conditional rendering (`xl:hidden` / `hidden xl:flex` 
-   classes) and make sure there is no width range where the panel is 
-   simply missing from the DOM or visually orphaned.
+Al-Habl ("Quran Circle"): a daily Quran study app. Small circles of 4–5 people get one ayah per day and study it through the **5 Lenses** (vocabulary, structure, context, audience, relevance), posting reflections to the circle. Built on Quran Foundation (QF) APIs for auth, content, rooms/posts, and user data, plus Supabase and Anthropic. 
+## Product context (`docs/`)
 
-2. BUG: Center content (the ayah card, lens tabs, reflection feed) is 
-   NOT horizontally centered between the left sidebar and the edge of 
-   the viewport (or right panel, when visible). There is a visible gap 
-   on the LEFT side of the content column, making it look squeezed and 
-   off-center rather than evenly balanced.
+- `docs/Al-Habl_roadmap.md`: two-year plan (Jul 2026–Jun 2028). Year 1 is UI redesign, circle flow (private/public circles, invite links, admin ops), Android launch, then a first AI study-path agent around Nov–Dec 2026. Design philosophy: manuscript-tradition typography, restraint, clarity.
+- `docs/meeting_report.md`: Quran.Foundation review that set the current priorities:
+  - UI redesign and production bugs come first. The known bugs are UI controls hidden on small screens, translations/tafsir rendering as raw HTML, wrong profile streak/activity values, and AI verse selection resetting on refresh.
+  - Full AI is **out of the MVP**. Only a low-agency onboarding assistant proceeds, and AI tools referenced in prompts must actually be wired into the API.
+  - Circle expansion (member management, privacy, reflection timelines) is lower priority.
+  - Featured apps must use **only Quran.Foundation OAuth**, with no third-party OAuth.
+- `docs/app-flow.md`: the **current screen flow** (Login → Profile hub → Circle Home; the onboarding page is being removed; Circle Home is a split workspace: ayah card on top, then Study and Circle panes side by side). It also lists where the code still differs. `docs/design-implementation-plan.md` is the design→code plan.
+- The older `docs/MVP.md`, `guide.md`, `bugs.md` and `ONBOARDING.md` were deleted; ignore references to them.
 
-   FIX: The center content column must be truly centered in the 
-   available space (viewport width minus sidebar minus right panel, 
-   when applicable) at ALL widths above the sidebar's own breakpoint 
-   (768px/md), not just above xl. Use a proper flex layout (flex-1 + 
-   justify-center on the container, with a max-width + w-full on the 
-   inner content div) rather than manual padding/margin offsets, since 
-   padding-based centering is what caused this bug originally.
+## Commands
 
-3. GENERAL REQUIREMENT: Test and confirm correct behavior at these 
-   specific widths, and report what you see at each: 768px, 900px, 
-   1000px, 1100px, 1280px, 1440px, 1920px. At every width:
-   - Sidebar (240px) is either hidden (<768px) or fixed-left (≥768px)
-   - Center content is visually centered in the remaining space, with 
-     no lopsided gap on either side
-   - Right panel is either: hidden and content isn't reserving space 
-     for it (<768px, no bottom-nav-covered overlap), stacked full-width 
-     below main content (768px–1279px), or a fixed right column 
-     (≥1280px) — with NO width range where it's missing entirely or 
-     misplaced
+```bash
+npm run dev     # next dev
+npm run build   # next build
+npm run lint    # eslint (flat config, eslint.config.mjs)
+```
 
-DO NOT:
-- Do not use fixed pixel padding to "fake" centering — use flexbox's 
-  actual centering (justify-center / mx-auto within a flex/grid parent)
-- Do not change the sidebar's own behavior or breakpoint (768px/md is 
-  correct and should stay)
-- Do not change what's rendered INSIDE the right panel (member list 
-  content) — only fix its layout positioning and responsive visibility
+There is no test suite. Env vars: copy `.env.local.example` to `.env.local` (QF OAuth client id/secret/URLs, Supabase URL/anon/service-role keys, `ANTHROPIC_API_KEY`, and for the contact form `RESEND_API_KEY` + `CONTACT_TO_EMAIL`, optionally `CONTACT_FROM_EMAIL`). Set the same names in Vercel (Production and Preview).
 
-AFTER FIXING:
-Show me the diff of what changed in AppShell.tsx (and any other file you 
-had to touch), and confirm you tested the specific width range 900px–1280px 
-where the bug was most visible, since that's the range currently broken.
+## Stack gotchas
+
+- Next.js 16 / React 19 / Tailwind 4. `AGENTS.md` warns this Next.js has breaking changes — read the relevant guide in `node_modules/next/dist/docs/` before writing Next-specific code.
+- Request interception is `src/proxy.ts` (the Next 16 replacement for `middleware.ts`), not middleware.
+- Path alias `@/*` → `src/*`.
+- JSX gotcha: in the Turbopack build, a text node that starts with a space right after an element and also contains an HTML entity (`</strong> it&apos;s …`) loses that leading space ("Sharebutton"). Keep entities out of such text, or write `{" "}`.
+
+## Architecture
+
+**Routing** (`src/app`): route group `(app)` (circle, profile), plus the `auth/` tree (`/auth/login`, `/auth/callback`: the live OAuth callback, registered redirect URI) and `api/`. Pages are thin; the real UI lives in `src/features/*` (views) and `src/components/*` (shared pieces). Theme is via CSS variables (`--ink`, `--text`, …) and `components/theme`.
+
+**Auth flow**: QF OAuth2 (authorization code). `src/app/api/auth/{callback,refresh,logout}` exchange/refresh tokens and store them **server-side in the Supabase `user_sessions` table** keyed by `qf_user_id`. The browser only holds a `qf_user_id` cookie (+ `qf_room_id`), mirrored in localStorage by `src/lib/session.ts`. `src/proxy.ts` gates `/circle/*`, `/profile`, `/api/circle/*` on that cookie only (no token validation). Post-login, "no circle" and leave-circle all land on `/profile`, the account hub (`src/features/profile/`: a presentational `ProfileScreen` plus `ProfileView` wiring and six dialogs; `/design-system/profile` renders it from fixtures). `src/lib/auth.ts` / `src/lib/server-qf.ts` resolve the cookie to an access token and refresh it when it expires within 60s. A client-credentials "content token" is cached in memory in `auth.ts` for public content calls.
+
+**QF API access** (`src/lib/qf-api.ts`): one module wraps all QF calls and switches base URL by environment — on the server it hits QF directly, in the browser it goes through the catch-all proxies `api/qf/[...path]` (quran-reflect: rooms, posts, comments, profile) and `api/qf-auth/[...path]` (bookmarks, notes, streaks, goals, activity days), which attach the user's token. QF env (prelive vs production) is resolved in `src/lib/config.ts` from `QF_ENV` or the auth URL; `publicConfig` derives the API/auth URLs from it, so don't hardcode hosts. **Goals** use the QF Goals API (`auth/v1/goals…`: today's plan per type, create, update, delete, estimate; one Quran goal per user, `QURAN_TIME` amounts in seconds) and **profile edits** use `PUT quran-reflect/v1/users/profile` (`{ user: { firstName, lastName, fullName, bio, country, removeAvatar } }`); **Streaks and reading activity** come from `auth/v1/streaks` and `auth/v1/activity-days` (`lib/qf-api.ts` + `lib/activity-metrics.ts`). **Circles** use the rooms API: `privacy` (public/closed/private) replaces the deprecated `public` flag, group profiles live at `rooms/group/:url`, and a private circle's shareable link is `/invite/<url>/<privateToken>` (the token only comes back for admins; opening the link calls `rooms/group/:url/accept/:token`). **Notes** (`createNote`): the body must be 6–10,000 characters (`NOTE_MIN_LENGTH` / `NOTE_MAX_LENGTH` in `circle-constants.ts`), else QF answers 422 and saves nothing; a range reads `2:255-2:255`; responses are camelCase (`createdAt`, `ranges`), which `normalizeNotes` maps. `createNote` returns `{ ok }` or `{ ok: false, message }` so the dialog can say why. The docs are at api-docs.quran.foundation/docs/user_related_apis_versioned/.
+
+**Data layer**: React Query (`providers/AppQueryProvider.tsx`, 45s staleTime). Query keys and fetchers are in `src/lib/qf/{queryKeys,queryFns}.ts`; hooks in `src/hooks` (`useCircle` is the main one — room, posts, comments, likes, activity logging; `useChat`, `useAyah`, `hooks/qf/*`). Domain types in `src/types/circle.ts`; lens definitions, prompts, and the daily verse key in `src/lib/circle-constants.ts`.
+
+**Server routes**: `api/circle/*` (room CRUD, join, posts, daily ayah) backed by Supabase and QF; `api/content/*` (chapters, verse, tafsir); `api/study` (Anthropic-backed lens study assistant: its prompt names QF tafsir/morphology tools but **none are wired into the call yet**, so the closing "Sources" line is the model's own claim; `lib/study-format.ts` splits that line off and strips stray markdown, and the screen cleans again); `api/contact` (below); `api/debug/*` are dev utilities.
+
+**Contact form**: `/contact` (`features/contact/ContactView`, inside `AuthShell`) posts to `api/contact`, which emails the owner through Resend (`lib/contact-mail.ts`, plain `fetch`, no SDK). `lib/contact.ts` holds the validation and the email text and is shared by the form and the route. The recipient is **only** the `CONTACT_TO_EMAIL` env var: never write an address into code, docs or `.env.local.example`, which live in git. Without `RESEND_API_KEY` + `CONTACT_TO_EMAIL` the route answers 503 and sends nothing. Resend's free test sender (`onboarding@resend.dev`) only delivers to the address the Resend account was created with; to send elsewhere, verify a domain and set `CONTACT_FROM_EMAIL`. Guards: same-origin, a hidden honeypot field (`hp_website`), 5 messages per IP per 10 minutes (in memory, per server instance), a size cap. Nothing is stored and nothing typed is logged. A refused send is logged as `status, error name: Resend's explanation`, with every address, the API key and the visitor's name masked (`safeDetail` in `lib/contact-mail.ts`); Resend answers a malformed `RESEND_API_KEY` (a space in it, no `re_` prefix) with `400 validation_error: API key is invalid`, and a well-formed but wrong one with 401.
+
+**PWA**: `app/manifest.ts` (start URL `/profile`), icons in `public/icons/` (the brand badge: "any", full-bleed "maskable" on ink, and the iOS touch icon), `public/sw.js` and `public/offline.html`, served with no-cache headers via `next.config.ts`. `components/pwa/PwaBootstrap` (root layout) registers the worker **in production builds only** and keeps the browser's install event; `components/layout/InstallApp` (in `SiteFooter`) is the "Install the app" button (browser dialog, or Add-to-Home-Screen steps on iPhone). The worker must stay tiny: pages are network-only with the offline page as fallback, and it must **never cache pages or `/api/`** (live, signed-in data could leak between people on a shared phone); only `/_next/static/` and `/icons/` are kept. Bump `VERSION` in `sw.js` when the icons change. `lib/pwa.ts` holds the few palette values a manifest/`<meta theme-color>` need as hex (the boot script and `applyTheme` keep the meta equal to the page colour); `offline.html` repeats the palette because it sits outside the build. These are the only places hex is allowed.
+
+**Layout**: Circle Home (`features/circle/CircleHomeView.tsx` wires data; `features/circle/home/*` is the layout) has its own sidebar (`CircleSidebar`, top bar below 1024px) and no `AppShell`: a 12-column bento that scrolls as a page — gold circle tile beside the ayah card, a full-width height-capped Study card, then the reflection section (composer + all reflections as a masonry; no Today/Yesterday filter). Circle admin lives in `features/circle/admin/CircleAdminModal.tsx` (rooms API: edit, members and roles, join requests, invite, leave; **QF has no delete-room or transfer-ownership endpoint**). Chat, Archive and Members still mount `components/circle/AppShell.tsx` themselves (sidebar ≥768px, bottom nav below, optional right panel). `CircleAppChrome` (the `/circle` layout) deliberately renders only a background wrapper — adding a second sidebar/nav there duplicates the shell (this caused a past 480px gap bug). The ayah card is the one card with no notch.
+
+## Colors
+
+**Accent (one gold, defined roles).** `globals.css` has a 50–900 gold scale (500 = brand gold) and semantic roles; components use ONLY the roles: `bg-ds-accent` + `text-ds-on-accent` for fills, `text-ds-accent-text` for gold text ON A CARD, `text-ds-accent-page` for gold text ON THE PAGE, `text-ds-accent-icon` for gold icons, `bg-ds-accent-subtle` for tints, `border-ds-border` for hairlines on cards (`border-ds-border-page` on the page). Never use a raw gold step for text. **Surfaces:** cards are INK in both themes (the mockups); the light page is paper, the dark page is near-black (`--ds-black`). `tone="nested"` is a charcoal tile inside a card; `tone="inverse"` is the one paper tile per section; `tone="gold"` is the one accent highlight. Text on cards is `text-ds-text-on-card`; `text-ds-text` is for text on the page only. Gold fill = buttons + one highlight, never decoration. Every landing section is a notched card with its title in the notch; tiles must hold content, no blank room. `/design-system` shows the scale and roles.
+
+All colors come from the 5-color palette in `src/app/globals.css` (ink `#1b1a1a`, charcoal `#302f2e`, gold `#c9a84c`, paper `#f5f2f2`, white), sampled from `design/`. Never hardcode hex/rgb in components: use `--ds-*` tokens (or Tailwind `bg-ds-card`, `text-ds-gold`, …). Legacy vars (`--ink`, `--surface`, `--gold`, `--muted`) are aliases onto the same palette until each screen is migrated. Text on gold is always ink (white on gold fails contrast); gold used as text on paper must use `--ds-gold-text-on-paper`; muted text uses the per-surface `--ds-muted-on-paper` / `--ds-muted-on-card`.
+
+## UI components
+
+Reusable primitives live in `src/components/ui` (Button, IconButton, Chip, Card with notch, Input, Avatar, ProgressBar, Modal, Disclosure, NavPill; import from `@/components/ui`). Build new screens from these rather than one-off styles. **Focus rings are keyboard-only:** `.ds-focus` / `.ds-focus-within` draw the two-tone ring only while `<html data-input="keys">` (`components/layout/InputModality` sets it on Tab, clears it on any pointer press), because browsers match `:focus-visible` on text fields and selects even when clicked. Never add `focus:ring-*` or a ring on click; a text field may change its border colour on focus. Typography classes are `.ds-display-*`, `.ds-title`, `.ds-body*`, `.ds-eyebrow` in `globals.css` (display font = Syne, body = Inter). `/design-system` is a temporary page that shows every primitive in light and dark; delete `src/app/design-system` before launch. **CSS layers gotcha:** Tailwind utilities live in a layer, and *unlayered* CSS always beats layered CSS regardless of specificity. So global element rules (`p`, `h1–h6`, `button`…) and any new type/component classes must go inside `@layer base` / `@layer components` in `globals.css`, or `mt-*`, `font-*`, `text-*` and `max-sm:hidden` silently stop working. The same applies to CSS modules: don't set `display` etc. there if call sites need to override it with utilities. The landing page (`components/landing/LandingPage.tsx`) is built entirely from these primitives and serves as the reference for new screens. Its motion is GSAP + ScrollTrigger in `LandingMotion.tsx`, driven only by `data-*` attributes on the (server-rendered) markup. Motion tokens (EASE/DUR/STAGGER) and the per-section choreography are documented at the top of that file; reuse them rather than adding new easings. Motion is on for everyone (the footer switch was removed, and the OS "reduced motion" setting is deliberately not read); `/?motion=off` shows the static layout for a visit. Pinned sections must not be direct flex children (wrap them in a block) or ScrollTrigger loses its pin spacing. Note GSAP runs on requestAnimationFrame, so it is frozen in a hidden/backgrounded tab.
+
+**Theme:** the stored theme is applied by `THEME_BOOT_SCRIPT` in `<head>` before paint; `ThemeProvider` only reads the `<html>` class via `useSyncExternalStore`. Never read `localStorage` during render (that caused hydration errors and a light flash). The same script and `applyTheme` also set `<meta name="theme-color">` (installed-app status bar) from `lib/pwa.ts`.
+
+## Notes
+
+- Supabase: `lib/supabase.ts` exports a browser client and `getSupabaseAdmin()` (service role, server-only — throws in the browser). Never use the admin client in client components.
+- `design/` holds reference mockup PNGs; `sitemap_likes.txt` is a scratch file.

@@ -1,0 +1,48 @@
+/* Native <dialog>: focus trap, Esc, and inert background come from the browser. */
+.dialog {
+  margin: auto; /* Tailwind's reset zeroes the UA centering margin */
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: calc(100% - 32px);
+  max-width: 720px;
+  max-height: calc(100dvh - 32px);
+  overflow: visible;
+}
+
+.dialog::backdrop {
+  background: var(--ds-scrim);
+}
+
+.wide {
+  max-width: 920px;
+}
+
+/* A phone (below 640px): the dialog is a bottom sheet, full width and pinned to the bottom edge. */
+@media (width < 40rem) {
+  .dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - max(env(safe-area-inset-top, 0px), 16px));
+    animation: sheet-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(1.5rem);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog {
+    animation: none;
+  }
+}

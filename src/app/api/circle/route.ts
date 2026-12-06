@@ -37,13 +37,14 @@ export async function POST(request: NextRequest) {
   const auth = await getRequestAccessToken(request)
   if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const body = (await request.json()) as { name?: string; description?: string }
+  const body = (await request.json()) as { name?: string; description?: string; privacy?: "public" | "closed" | "private" }
 
   if (!body.name?.trim()) {
     return NextResponse.json({ error: "Circle name is required." }, { status: 400 })
   }
 
-  const room = await createRoom(auth.accessToken, body.name.trim(), body.description ?? "")
+  // visibility is held by Quran.Foundation's room (`privacy`); the default stays public as before
+  const room = await createRoom(auth.accessToken, body.name.trim(), body.description ?? "", undefined, body.privacy === "private" || body.privacy === "closed" ? body.privacy : "public")
 
   if (!room?.id) {
     return NextResponse.json({ error: "Failed to create circle." }, { status: 500 })

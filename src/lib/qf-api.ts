@@ -1,10 +1,12 @@
 import type {
-  ActivityDay,
+  ActivityStat,
+  StreakRecord,
   AudioRecitation,
   Bookmark,
   Chapter,
   Comment,
   Goal,
+  GoalType,
   Note,
   Post,
   Room,
@@ -12,13 +14,12 @@ import type {
   Tafsir,
   Translation,
   UserProfile,
-  UserStreak,
   Verse,
   VerseCollection,
   Word,
 } from "@/types/circle"
 import type { Surah as LegacySurah } from "@/types/quran"
-import { LENSES } from "@/lib/circle-constants"
+import { LENSES, NOTE_MAX_LENGTH, NOTE_MIN_LENGTH } from "@/lib/circle-constants"
 import { publicConfig } from "@/lib/config"
 
 const CONTENT_BASE = `${publicConfig.QF_API_URL}/content/api/v4`
@@ -118,6 +119,31 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null
 }
 
+/**
+ * QF returns a picture as a plain string, or as an object of sizes (`avatarUrl` / `avatarUrls`: small, medium, large),
+ * and under a few other names. Take the first usable https URL from any of them, preferring a mid-size image.
+ */
+function readAvatarUrl(...sources: Array<Record<string, unknown> | null | undefined>): string | undefined {
+  const pick = (value: unknown): string => {
+    if (typeof value === "string") return value.trim()
+    const sizes = asRecord(value)
+    if (!sizes) return ""
+    for (const key of ["medium", "small", "large", "original", "url"]) {
+      const found = readString(sizes[key]).trim()
+      if (found) return found
+    }
+    return ""
+  }
+  for (const source of sources) {
+    if (!source) continue
+    for (const key of ["avatar", "avatarUrl", "avatarUrls", "photoUrl", "profilePicture", "picture", "image"]) {
+      const url = pick(source[key])
+      if (url) return url.startsWith("//") ? `https:${url}` : url
+    }
+  }
+  return undefined
+}
+
 function asArray(value: unknown) {
   return Array.isArray(value) ? value : []
 }
@@ -173,17 +199,6 @@ function readDisplayName(
 function getUserTimezone() {
   if (typeof window === "undefined") return "UTC"
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
-}
-
-function getRecentDateRange(days = 30) {
-  const to = new Date()
-  const from = new Date()
-  from.setDate(from.getDate() - (days - 1))
-
-  return {
-    from: from.toISOString().slice(0, 10),
-    to: to.toISOString().slice(0, 10),
-  }
 }
 
 function pickPayload(source: unknown, keys: string[]) {
@@ -313,14 +328,26 @@ function normalizeAudio(source: unknown, verseKey: string): AudioRecitation | nu
 function normalizeRoom(source: unknown): Room | null {
   const record = asRecord(pickPayload(source, ["room", "data"]))
   if (!record) return null
+  const rawPrivacy = readString(record.privacy)
+  const privacy = rawPrivacy === "public" || rawPrivacy === "closed" || rawPrivacy === "private" ? rawPrivacy : undefined
+  const requestStatus = readString(record.membershipRequestStatus)
+  const url = readString(record.url) || undefined
   return {
     id: readString(record.id) || String(readNumber(record.id)),
     name: readString(record.name),
     description: readString(record.description) || undefined,
     member_count: readNumber(record.member_count) || readNumber(record.membersCount),
-    created_by: readString(record.created_by),
-    created_at: readString(record.created_at),
-    invite_code: readString(record.invite_code) || readString(record.inviteCode) || readString(record.url) || readString(record.subdomain) || undefined,
+    created_by: readString(record.created_by) || readString(record.ownerId),
+    created_at: readString(record.created_at) || readString(record.createdAt),
+    invite_code: readString(record.invite_code) || readString(record.inviteCode) || url || readString(record.subdomain) || undefined,
+    is_public: privacy ? privacy === "public" : typeof record.public === "boolean" ? record.public : typeof record.isPublic === "boolean" ? record.isPublic : undefined,
+    privacy,
+    url,
+    private_token: readString(record.privateToken) || undefined,
+    is_owner: typeof record.isOwner === "boolean" ? record.isOwner : undefined,
+    is_admin: typeof record.isAdmin === "boolean" ? record.isAdmin : undefined,
+    is_member: typeof record.isMember === "boolean" ? record.isMember : undefined,
+    request_status: requestStatus === "pending" || requestStatus === "none" ? requestStatus : undefined,
   }
 }
 
@@ -385,12 +412,29 @@ function getLensFromTags(tags: string[]) {
 
 
 
+/** QF notes name the ayah with a range, "2:255-2:255" (or "2:255-2:257"): the verse key is what comes before the dash. */
+function verseKeyFromRange(range: unknown) {
+  return typeof range === "string" ? (range.split("-")[0] ?? "").trim() : ""
+}
+
+function normalizeNote(entry: unknown): Note | null {
+  const record = asRecord(entry)
+  if (!record) return null
+  const note: Note = {
+    id: readIdentifier(record.id),
+    verse_key: readString(record.verse_key) || verseKeyFromRange(asArray(record.ranges)[0]),
+    body: readString(record.body),
+    // QF answers in camelCase (createdAt); snake_case is kept for any older shape
+    created_at: readString(record.createdAt) || readString(record.created_at),
+  }
+  return note.id || note.body ? note : null
+}
+
 function normalizeNotes(source: unknown): Note[] {
   const payload = pickPayload(source, ["notes", "data"])
-  return asArray(payload).map((entry) => {
-    const record = asRecord(entry)
-    return { id: readString(record?.id), verse_key: readString(record?.verse_key), body: readString(record?.body), created_at: readString(record?.created_at) }
-  })
+  // the list is usually `data: [...]`, but may sit one level down as `data: { notes: [...] }`
+  const list = Array.isArray(payload) ? payload : asArray(asRecord(payload)?.notes)
+  return list.map(normalizeNote).filter((note): note is Note => note !== null)
 }
 
 function normalizeProfile(source: unknown): UserProfile | null {
@@ -409,56 +453,34 @@ function normalizeProfile(source: unknown): UserProfile | null {
       [userId],
       "Member",
     ),
-    avatar: readString(record.avatar) || readString(asRecord(record.avatarUrl)?.small) || readString(asRecord(record.avatarUrl)?.medium) || undefined,
+    avatar: readAvatarUrl(record),
     quran_account_tag: readString(record.quran_account_tag) || readString(record.email) || undefined,
+    first_name: readString(record.firstName) || undefined,
+    last_name: readString(record.lastName) || undefined,
+    full_name: readString(record.fullName) || combineNameParts(record.firstName, record.lastName) || undefined,
+    handle: readString(record.username) || undefined,
+    bio: readString(record.bio) || undefined,
+    country: readString(record.country) || undefined,
+    email: readString(record.email) || undefined,
   }
 }
 
-function normalizeStreak(source: unknown): UserStreak | null {
-  const record = asRecord(pickPayload(source, ["streak", "data"]))
-  if (!record) return null
-  return {
-    current_streak: readNumber(record.current_streak),
-    max_streak: readNumber(record.max_streak),
-    last_activity: readString(record.last_activity),
+/** One "today's plan" response -> a Goal, or null when the user has no goal of that type. */
+function normalizeGoalPlan(source: unknown, type: GoalType): Goal | null {
+  const plan = asRecord(pickPayload(source, ["data"]))
+  if (!plan || plan.hasGoal !== true) return null
+  const id = readString(plan.goalId)
+  if (!id) return null
+  const round = (n: number) => Math.round(n * 10) / 10
+  const ranges = asArray(plan.dailyTargetRanges).filter((r): r is string => typeof r === "string")
+  const progress = Math.max(0, readNumber(plan.progress))
+  if (type === "QURAN_TIME") {
+    return { id, type, progress, unit: "min", target: Math.round(readNumber(plan.dailyTargetSeconds) / 60), read: Math.floor(readNumber(plan.secondsRead) / 60), ranges }
   }
-}
-
-function normalizeActivityDays(source: unknown): ActivityDay[] {
-  const payload = pickPayload(source, ["activity_days", "days", "data"])
-  return asArray(payload).map((entry) => {
-    const record = asRecord(entry)
-    return {
-      date: readString(record?.date),
-      active: readBoolean(
-        record?.active,
-        readNumber(record?.progress) > 0 ||
-          readNumber(record?.secondsRead) > 0 ||
-          asArray(record?.ranges).length > 0 ||
-          Boolean(readString(record?.date)),
-      ),
-    }
-  })
-}
-
-function normalizeStreakEntry(source: unknown) {
-  const record = asRecord(source)
-  if (!record) return null
-  return {
-    days: readNumber(record.days),
-    status: readString(record.status),
-    startDate: readString(record.startDate),
-    endDate: readString(record.endDate),
+  if (type === "QURAN_PAGES") {
+    return { id, type, progress, unit: "pages", target: round(readNumber(plan.dailyTargetPages)), read: round(readNumber(plan.pagesRead)), ranges }
   }
-}
-
-function normalizeGoals(source: unknown): Goal[] {
-  if (!source) return []
-  const payload = pickPayload(source, ["goals", "data"])
-  return asArray(payload).map((entry) => {
-    const record = asRecord(entry)
-    return { id: readString(record?.id), type: readString(record?.type), target: readNumber(record?.target), progress: readNumber(record?.progress), created_at: readString(record?.created_at) }
-  })
+  return { id, type, progress, unit: "ayahs", target: ranges.length, read: readNumber(plan.versesRead), ranges }
 }
 
 export function generateRoomUrl(name: string) {
@@ -467,13 +489,16 @@ export function generateRoomUrl(name: string) {
 
 // ─── ROOMS (USER_BASE) ────────────────────────────────────────────────────────
 
-export async function createRoomResult(accessToken: string, name: string, description = "", url = generateRoomUrl(name), isPublic = true) {
-  const result = await safeFetchResult<unknown>("/rooms/groups", { method: "POST", body: JSON.stringify({ name, description, url, public: isPublic }) }, accessToken)
-  return { room: normalizeRoom(result.data), error: result.error }
+export type RoomPrivacy = "public" | "closed" | "private"
+
+// POST /v1/rooms/groups. `privacy` replaces the deprecated `public` flag; name <= 50, description <= 200, url <= 50.
+export async function createRoomResult(accessToken: string, name: string, description = "", url = generateRoomUrl(name), privacy: RoomPrivacy = "public") {
+  const result = await safeFetchResult<unknown>("/rooms/groups", { method: "POST", body: JSON.stringify({ name: name.slice(0, 50), description: description.slice(0, 200), url: url.slice(0, 50), privacy }) }, accessToken)
+  return { room: normalizeRoom(asRecord(result.data)?.data ?? result.data), error: result.error }
 }
 
-export async function createRoom(accessToken: string, name: string, description = "", url = generateRoomUrl(name), isPublic = true) {
-  const result = await createRoomResult(accessToken, name, description, url, isPublic)
+export async function createRoom(accessToken: string, name: string, description = "", url = generateRoomUrl(name), privacy: RoomPrivacy = "public") {
+  const result = await createRoomResult(accessToken, name, description, url, privacy)
   return result.room
 }
 
@@ -482,8 +507,9 @@ export async function getRoom(accessToken: string, roomId: string) {
   return normalizeRoom(data)
 }
 
+// GET /v1/rooms/:id/members (paginated, 10 by default: ask for a whole circle at once)
 export async function getRoomMembers(accessToken: string, roomId: string) {
-  const data = await safeFetch<unknown>(`/rooms/${roomId}/members`, {}, accessToken)
+  const data = await safeFetch<unknown>(`/rooms/${roomId}/members?limit=100&page=1`, {}, accessToken)
   return normalizeMembers(data)
 }
 
@@ -506,22 +532,94 @@ export async function getPublicCircles(accessToken: string, query = "quran") {
   )
   return normalizeRoomArray(data)
 }
-export async function acceptInviteByToken(
-  accessToken: string,
-  url: string,
-  token: string
-) {
-  return Boolean(
-    await safeFetch<unknown>(
-      `/rooms/group/${encodeURIComponent(url)}/accept/${encodeURIComponent(token)}`,
-      { method: "GET" },
-      accessToken
-    )
-  )
+export type InviteAccept = { roomId: string; isNewMember: boolean }
+
+// GET /v1/rooms/group/:url/accept/:token (the shareable private-circle link)
+export async function acceptInviteByToken(accessToken: string, url: string, token: string): Promise<{ accepted: InviteAccept | null; error: QfApiError | null }> {
+  const result = await safeFetchResult<unknown>(`/rooms/group/${encodeURIComponent(url)}/accept/${encodeURIComponent(token)}`, { method: "GET" }, accessToken)
+  const record = asRecord(asRecord(result.data)?.data) ?? asRecord(result.data)
+  const roomId = readIdentifier(record?.roomId)
+  return { accepted: roomId ? { roomId, isNewMember: record?.isNewMember === true } : null, error: result.error }
+}
+
+// GET /v1/rooms/:id/accept-invite?token= (the link QF e-mails for a direct invite)
+export async function acceptInviteById(accessToken: string, roomId: string, token: string) {
+  const result = await safeFetchResult<unknown>(`/rooms/${encodeURIComponent(roomId)}/accept-invite?token=${encodeURIComponent(token)}`, { method: "GET" }, accessToken)
+  return { accepted: result.error === null, error: result.error }
+}
+
+// POST /v1/rooms/:groupId/join-request (Closed groups: an admin approves)
+export async function requestToJoinRoom(accessToken: string, roomId: string) {
+  const result = await safeFetchResult<unknown>(`/rooms/${encodeURIComponent(roomId)}/join-request`, { method: "POST" }, accessToken)
+  return { requested: result.error === null, error: result.error }
+}
+
+// POST /v1/rooms/:id/invite (admins only): QF e-mails each person an invite link
+export async function inviteToRoomByEmail(accessToken: string, roomId: string, emails: string[]) {
+  const result = await safeFetchResult<unknown>(`/rooms/${encodeURIComponent(roomId)}/invite`, { method: "POST", body: JSON.stringify({ userIds: [], emails }) }, accessToken)
+  return { invited: result.error === null, error: result.error }
 }
 export async function leaveRoom(accessToken: string, roomId: string) {
   const result = await safeFetchResult<unknown>(`/rooms/${roomId}/leave`, { method: "POST" }, accessToken)
   return result.error === null
+}
+
+// ─── CIRCLE ADMINISTRATION (rooms API) ────────────────────────────────────────
+// https://api-docs.quran.foundation/docs/user_related_apis_versioned/1.0.0/rooms/
+// Quran.Foundation has no "delete room" endpoint; admins can edit, manage members and requests, and owners stay.
+
+export type RoomResult = { ok: true } | { ok: false; status: number; message: string }
+
+function roomFailure(error: QfApiError | null, fallback: string): RoomResult {
+  const status = error?.status ?? 0
+  if (status === 401) return { ok: false, status, message: "Your session has expired. Please sign in again." }
+  if (status === 403) return { ok: false, status, message: "Only the circle's admins can do that." }
+  if (status === 409) return { ok: false, status, message: "That address is already taken. Choose another one." }
+  if (status === 400 || status === 422) return { ok: false, status, message: error?.message && error.message !== error.statusText ? error.message : fallback }
+  return { ok: false, status, message: fallback }
+}
+
+export type RoomEdit = { name?: string; description?: string; privacy?: RoomPrivacy; country?: string | null }
+
+// PATCH /v1/rooms/groups: name <= 50, description <= 200, privacy public | closed | private
+export async function updateRoom(accessToken: string, roomId: string, edit: RoomEdit): Promise<RoomResult> {
+  const body: Record<string, unknown> = { id: Number(roomId) }
+  if (edit.name !== undefined) body.name = edit.name.trim().slice(0, 50)
+  if (edit.description !== undefined) body.description = edit.description.trim().slice(0, 200)
+  if (edit.privacy !== undefined) body.privacy = edit.privacy
+  if (edit.country !== undefined) body.country = edit.country
+  const result = await safeFetchResult<unknown>("/rooms/groups", { method: "PATCH", body: JSON.stringify(body) }, accessToken)
+  return result.error ? roomFailure(result.error, "We couldn't save those changes. Please try again.") : { ok: true }
+}
+
+// POST /v1/rooms/admins-access
+export async function setRoomAdmin(accessToken: string, roomId: string, userId: string, admin: boolean): Promise<RoomResult> {
+  const result = await safeFetchResult<unknown>("/rooms/admins-access", { method: "POST", body: JSON.stringify({ roomId: Number(roomId), userId, admin }) }, accessToken)
+  return result.error ? roomFailure(result.error, "We couldn't change that role. Please try again.") : { ok: true }
+}
+
+// DELETE /v1/rooms/:id/members/:userId (admins remove others; anyone can remove themselves)
+export async function removeRoomMember(accessToken: string, roomId: string, userId: string): Promise<RoomResult> {
+  const result = await safeFetchResult<unknown>(`/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`, { method: "DELETE" }, accessToken)
+  return result.error ? roomFailure(result.error, "We couldn't remove that member. Please try again.") : { ok: true }
+}
+
+// GET /v1/rooms/:groupId/join-requests (Closed groups)
+export async function getJoinRequests(accessToken: string, roomId: string) {
+  const data = await safeFetch<unknown>(`/rooms/${encodeURIComponent(roomId)}/join-requests?limit=50&page=1`, {}, accessToken)
+  return normalizeMembers({ data: asRecord(data)?.data ?? [] })
+}
+
+// POST /v1/rooms/:groupId/join-requests/:userId/approve
+export async function approveJoinRequest(accessToken: string, roomId: string, userId: string): Promise<RoomResult> {
+  const result = await safeFetchResult<unknown>(`/rooms/${encodeURIComponent(roomId)}/join-requests/${encodeURIComponent(userId)}/approve`, { method: "POST" }, accessToken)
+  return result.error ? roomFailure(result.error, "We couldn't approve that request. Please try again.") : { ok: true }
+}
+
+// DELETE /v1/rooms/:groupId/join-requests/:userId (reject)
+export async function rejectJoinRequest(accessToken: string, roomId: string, userId: string): Promise<RoomResult> {
+  const result = await safeFetchResult<unknown>(`/rooms/${encodeURIComponent(roomId)}/join-requests/${encodeURIComponent(userId)}`, { method: "DELETE" }, accessToken)
+  return result.error ? roomFailure(result.error, "We couldn't decline that request. Please try again.") : { ok: true }
 }
 
 export async function inviteToRoom(accessToken: string, roomId: string, userId: string) {
@@ -544,8 +642,9 @@ export async function searchRooms(accessToken: string, query: string) {
   return normalizeRoomArray(data)
 }
 
+// GET /v1/rooms/group/:url (room profile: privacy, membership state, and the invite token for admins)
 export async function getRoomByUrl(accessToken: string, url: string) {
-  const data = await safeFetch<unknown>(`/rooms/profile-by-url?url=${encodeURIComponent(url.trim())}`, undefined, accessToken)
+  const data = await safeFetch<unknown>(`/rooms/group/${encodeURIComponent(url.trim().toLowerCase())}`, undefined, accessToken)
   return normalizeRoom(data)
 }
 
@@ -585,6 +684,8 @@ export async function getRoomPosts(accessToken: string, roomId: string) {
   }
 }
 
+const ROOM_POST_ONLY_MEMBERS = 2
+
 export async function createPost(
   accessToken: string,
   body: string,
@@ -592,15 +693,27 @@ export async function createPost(
   verseKey: string,
   lens: string,
   authorFallback?: PostAuthorFallback,
+  /** other ayahs the author wants to point to (references only), e.g. ["2:255"] */
+  extraRefs: string[] = [],
+  /**
+   * Private and closed circles: keep the post inside the room. QF's room post statuses are, in docs order,
+   * as_room (0), publicly (1) and only_members (2); 0 was observed to surface posts on the public Quran Reflect feed.
+   */
+  membersOnly = false,
 ) {
   const [chapterId, verseFrom] = verseKey.split(":").map(Number)
+  const extra = extraRefs
+    .filter((ref) => ref !== verseKey)
+    .map((ref) => ref.split(":").map(Number))
+    .filter(([chapter, verse]) => Number.isInteger(chapter) && Number.isInteger(verse) && chapter > 0 && verse > 0)
+    .map(([chapter, verse]) => ({ chapterId: chapter, from: verse, to: verse }))
   const payload = {
     post: {
       body,
       roomId: Number(roomId),
-      roomPostStatus: 0,
+      roomPostStatus: membersOnly ? ROOM_POST_ONLY_MEMBERS : 0,
       draft: false,
-      references: [{ chapterId, from: verseFrom, to: verseFrom }],
+      references: [{ chapterId, from: verseFrom, to: verseFrom }, ...extra],
       tags: [lens],
       mentions: [],
       postAsAuthorId: "",
@@ -638,57 +751,93 @@ export async function createComment(accessToken: string, postId: string, body: s
 
 
 
-export async function getStreaks(accessToken: string) {
-  const timezoneHeader = { "x-timezone": getUserTimezone() }
+// ─── STREAKS & ACTIVITY (auth API) ────────────────────────────────────────────
+// Streaks: https://api-docs.quran.foundation/docs/user_related_apis_versioned/streaks/
+// Activity days: https://api-docs.quran.foundation/docs/user_related_apis_versioned/activity-days/
 
-  const [activeData, longestData] = await Promise.all([
-    safeFetch<unknown>(
-      "/streaks?first=1&status=ACTIVE&type=QURAN",
-      { headers: timezoneHeader },
-      accessToken,
-      true,
-      AUTH_BASE,
-    ),
-    safeFetch<unknown>(
-      "/streaks?first=1&type=QURAN&orderBy=days&sortOrder=desc",
-      { headers: timezoneHeader },
-      accessToken,
-      true,
-      AUTH_BASE,
-    ),
-  ])
+/** YYYY-MM-DD in the user's own timezone (the API computes days in the x-timezone we send). */
+export function localDateKey(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
 
-  const activeStreak = normalizeStreakEntry(asArray(asRecord(activeData)?.data)[0])
-  const longestStreak = normalizeStreakEntry(asArray(asRecord(longestData)?.data)[0])
+export type StreakOverview = { current: number; longest: number; history: StreakRecord[] }
 
-  if (!activeStreak && !longestStreak) {
-    return normalizeStreak(activeData) ?? normalizeStreak(longestData)
-  }
-
+function toStreakRecord(entry: unknown): StreakRecord | null {
+  const record = asRecord(entry)
+  if (!record) return null
   return {
-    current_streak: activeStreak?.days ?? 0,
-    max_streak: longestStreak?.days ?? activeStreak?.days ?? 0,
-    last_activity: activeStreak?.endDate ?? longestStreak?.endDate ?? "",
+    id: readString(record.id),
+    start_date: readString(record.startDate).slice(0, 10),
+    end_date: readString(record.endDate).slice(0, 10),
+    days: readNumber(record.days),
+    status: readString(record.status),
   }
 }
 
-export async function getActivityDays(accessToken: string) {
-  const { from, to } = getRecentDateRange()
-  const query = new URLSearchParams({
-    from,
-    to,
-    type: "QURAN",
-    dateOrderBy: "desc",
-    first: "20",
+/** GET /v1/streaks (current, longest, recent history) and /v1/streaks/current-streak-days. */
+export async function getStreakOverview(accessToken: string): Promise<StreakOverview> {
+  const headers = { "x-timezone": getUserTimezone() }
+  const get = (path: string) => safeFetch<unknown>(path, { headers }, accessToken, true, AUTH_BASE)
+  const [currentData, activeData, longestData, historyData] = await Promise.all([
+    get("/streaks/current-streak-days?type=QURAN"),
+    get("/streaks?type=QURAN&status=ACTIVE&first=1"),
+    get("/streaks?type=QURAN&orderBy=days&sortOrder=desc&first=1"),
+    get("/streaks?type=QURAN&first=10"),
+  ])
+  const list = (source: unknown) => asArray(asRecord(source)?.data).map(toStreakRecord).filter((r): r is StreakRecord => r !== null)
+  const active = list(activeData)[0]
+  const longest = list(longestData)[0]
+  const history = list(historyData)
+
+  // current-streak-days answers with { data: ... }: a number, or an object holding the day count
+  const raw = asRecord(currentData)?.data
+  const rawRecord = asRecord(raw)
+  const fromEndpoint =
+    typeof raw === "number"
+      ? raw
+      : readNumber(rawRecord?.days, readNumber(rawRecord?.currentStreakDays, readNumber(rawRecord?.streak, -1)))
+  const current = fromEndpoint >= 0 ? fromEndpoint : active?.days ?? 0
+  return { current, longest: Math.max(longest?.days ?? 0, current), history }
+}
+
+/**
+ * GET /v1/activity-days for the last `days` days (type QURAN): what was read each day. A page holds at most
+ * 20 items, so the window is split into 20-day slices that are requested in parallel.
+ */
+export async function getActivityStats(accessToken: string, days = 84): Promise<ActivityStat[]> {
+  const headers = { "x-timezone": getUserTimezone() }
+  const today = new Date()
+  const slices = Array.from({ length: Math.ceil(days / 20) }, (_, i) => {
+    const to = new Date(today)
+    to.setDate(today.getDate() - i * 20)
+    const from = new Date(to)
+    from.setDate(to.getDate() - Math.min(19, days - 1 - i * 20))
+    return { from: localDateKey(from), to: localDateKey(to) }
   })
-  const data = await safeFetch<unknown>(
-    `/activity-days?${query.toString()}`,
-    { headers: { "x-timezone": getUserTimezone() } },
-    accessToken,
-    true,
-    AUTH_BASE,
+  const pages = await Promise.all(
+    slices.map(({ from, to }) =>
+      safeFetch<unknown>(
+        `/activity-days?${new URLSearchParams({ from, to, type: "QURAN", dateOrderBy: "asc", first: "20" }).toString()}`,
+        { headers },
+        accessToken, true, AUTH_BASE,
+      ),
+    ),
   )
-  return normalizeActivityDays(data)
+  const byDate = new Map<string, ActivityStat>()
+  for (const page of pages) {
+    for (const entry of asArray(asRecord(page)?.data)) {
+      const r = asRecord(entry)
+      const date = readString(r?.date).slice(0, 10)
+      if (!r || !date) continue
+      const stat = byDate.get(date) ?? { date, seconds: 0, pages: 0, verses: 0 }
+      stat.seconds += readNumber(r.secondsRead)
+      stat.pages += readNumber(r.pagesRead)
+      stat.verses += readNumber(r.versesRead)
+      byDate.set(date, stat)
+    }
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
 }
 
 export async function logActivityDay(
@@ -698,6 +847,7 @@ export async function logActivityDay(
   seconds = 1,
 ) {
   const range = `${verseKey}-${verseKey}`
+  // POST /v1/activity-days on the auth API (the same service the streaks and the reading calendar are read from)
   const payload = {
     date,
     type: "QURAN",
@@ -706,31 +856,85 @@ export async function logActivityDay(
     ranges: [range],
   }
 
-  return Boolean(
-    await safeFetch<unknown>(
-      "/users/me/activity-days",
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: { "x-timezone": getUserTimezone() },
-      },
-      accessToken,
-      true,
-      USER_BASE,
-    )
+  const result = await safeFetchResult<unknown>(
+    "/activity-days",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+      headers: { "x-timezone": getUserTimezone() },
+    },
+    accessToken,
+    true,
+    AUTH_BASE,
   )
+  return !result.error
 }
 
 
-export async function createGoal(accessToken: string, type: string, target: number, mushafId = 1) {
-  const data = await safeFetch<unknown>(
-    "/goals",
-    { method: "POST", body: JSON.stringify({ type, target, mushafId }) },
-    accessToken,
-    true,
-    AUTH_BASE
+// Reading goals (user-related API, "Goals"): https://api-docs.quran.foundation/docs/user_related_apis_versioned/goals/
+// A user has ONE Quran goal. QURAN_TIME amounts are seconds, QURAN_PAGES amounts are pages. Omitting `duration` makes it a daily goal.
+const GOAL_MUSHAF_ID = 1
+const goalHeaders = () => ({ "x-timezone": getUserTimezone() })
+
+export type GoalInput = { type: "QURAN_TIME" | "QURAN_PAGES"; amount: number; duration?: number }
+export type GoalResult = { ok: true } | { ok: false; message: string; status: number }
+
+function goalFailure(error: QfApiError | null, fallback: string): GoalResult {
+  const status = error?.status ?? 0
+  if (status === 409) return { ok: false, status, message: "You already have a Quran goal. Edit it instead of adding another." }
+  if (status === 400 || status === 422) return { ok: false, status, message: error?.message && error.message !== error.statusText ? error.message : "Quran.Foundation didn't accept that goal. Check the amount and try again." }
+  if (status === 401 || status === 403) return { ok: false, status, message: "Your session has expired. Please sign in again." }
+  return { ok: false, status, message: fallback }
+}
+
+function goalBody(input: GoalInput) {
+  return JSON.stringify({
+    type: input.type,
+    amount: input.amount,
+    category: "QURAN",
+    ...(input.duration ? { duration: input.duration } : {}),
+  })
+}
+
+/** POST /v1/goals */
+export async function createGoal(accessToken: string, input: GoalInput): Promise<GoalResult> {
+  const result = await safeFetchResult<unknown>(
+    `/goals?mushafId=${GOAL_MUSHAF_ID}`,
+    { method: "POST", body: goalBody(input), headers: goalHeaders() },
+    accessToken, true, AUTH_BASE,
   )
-  return normalizeGoals({ goals: [pickPayload(data, ["goal", "data"]) ?? data] })[0] ?? null
+  return result.error ? goalFailure(result.error, "We couldn't save that goal. Please try again.") : { ok: true }
+}
+
+/** PUT /v1/goals/:id */
+export async function updateGoal(accessToken: string, goalId: string, input: GoalInput): Promise<GoalResult> {
+  const result = await safeFetchResult<unknown>(
+    `/goals/${encodeURIComponent(goalId)}?mushafId=${GOAL_MUSHAF_ID}`,
+    { method: "PUT", body: goalBody(input), headers: goalHeaders() },
+    accessToken, true, AUTH_BASE,
+  )
+  return result.error ? goalFailure(result.error, "We couldn't update that goal. Please try again.") : { ok: true }
+}
+
+/** DELETE /v1/goals/:id?category=QURAN */
+export async function deleteGoal(accessToken: string, goalId: string): Promise<GoalResult> {
+  const result = await safeFetchResult<unknown>(
+    `/goals/${encodeURIComponent(goalId)}?category=QURAN`,
+    { method: "DELETE", headers: goalHeaders() },
+    accessToken, true, AUTH_BASE,
+  )
+  return result.error ? goalFailure(result.error, "We couldn't remove that goal. Please try again.") : { ok: true }
+}
+
+/** GET /v1/goals/estimate: up to a week of the minimum daily amount needed to meet the goal. */
+export async function getGoalEstimate(accessToken: string, input: GoalInput): Promise<Array<{ date: string; amount: string }>> {
+  const query = new URLSearchParams({ type: input.type, amount: String(input.amount), mushafId: String(GOAL_MUSHAF_ID) })
+  if (input.duration) query.set("duration", String(input.duration))
+  const data = await safeFetch<unknown>(`/goals/estimate?${query.toString()}`, { headers: goalHeaders() }, accessToken, true, AUTH_BASE)
+  const week = asArray(asRecord(asRecord(data)?.data)?.week)
+  return week
+    .map((entry) => ({ date: readString(asRecord(entry)?.date), amount: readString(asRecord(entry)?.amount) }))
+    .filter((d) => d.date && d.amount)
 }
 
 export async function bookmarkVerse(accessToken: string, verseKey: string) {
@@ -768,10 +972,40 @@ export async function addToCollection(accessToken: string, collectionId: string,
   return Boolean(data)
 }
 
-export async function createNote(accessToken: string, verseKey: string, body: string) {
-  const range = `${verseKey}-${verseKey}`
-  const data = await safeFetch<unknown>("/notes", { method: "POST", body: JSON.stringify({ body, saveToQR: false, ranges: [range] }) }, accessToken, true, AUTH_BASE)
-  return normalizeNotes({ notes: [pickPayload(data, ["note", "data"]) ?? data] })[0] ?? null
+// POST /v1/notes: the body must be 6–10,000 characters (else 422 MIN_LENGTH / MAX_LENGTH) and a range reads "2:255-2:255".
+// A 200 whose data says `error: true` is a partial save (the note is kept, only the optional post to Quran Reflect failed),
+// and we never ask for that post, so any 2xx counts as saved.
+export type NoteResult = { ok: true } | { ok: false; status: number; message: string }
+
+const noteTooShort = () => `A note needs at least ${NOTE_MIN_LENGTH} characters.`
+const noteTooLong = () => `A note can have at most ${NOTE_MAX_LENGTH.toLocaleString("en-US")} characters.`
+
+function noteFailure(error: QfApiError): NoteResult {
+  const status = error.status
+  const detail = [error.message, error.type, error.details].filter(Boolean).join(" ").toLowerCase()
+  if (status === 401) return { ok: false, status, message: "Your session has expired. Please sign in again." }
+  if (status === 403) return { ok: false, status, message: "Quran.Foundation didn't allow that. Sign out and back in, then try again." }
+  if (status === 429) return { ok: false, status, message: "That's a lot of notes at once. Wait a moment and try again." }
+  if (status === 400 || status === 422) {
+    if (/at least|min[_ ]?length|\bminimum\b/.test(detail)) return { ok: false, status, message: noteTooShort() }
+    if (/at most|max[_ ]?length|\bmaximum\b|too long|exceed/.test(detail)) return { ok: false, status, message: noteTooLong() }
+    return { ok: false, status, message: "Quran.Foundation didn't accept that note. Check what you wrote and try again." }
+  }
+  if (status === 0) return { ok: false, status, message: "We couldn't reach Quran.Foundation. Check your connection and try again." }
+  return { ok: false, status, message: "Notes are unavailable right now. Please try again in a moment." }
+}
+
+export async function createNote(accessToken: string, verseKey: string, body: string): Promise<NoteResult> {
+  const text = body.trim()
+  // checked here too, so a short note is explained at once instead of costing a round trip to a 422
+  if (text.length < NOTE_MIN_LENGTH) return { ok: false, status: 422, message: noteTooShort() }
+  if (text.length > NOTE_MAX_LENGTH) return { ok: false, status: 422, message: noteTooLong() }
+  const result = await safeFetchResult<unknown>(
+    "/notes",
+    { method: "POST", body: JSON.stringify({ body: text, saveToQR: false, ranges: [`${verseKey}-${verseKey}`] }) },
+    accessToken, true, AUTH_BASE,
+  )
+  return result.error ? noteFailure(result.error) : { ok: true }
 }
 
 export async function getNotes(accessToken: string) {
@@ -859,29 +1093,74 @@ export async function getAllSurahs(): Promise<LegacySurah[]> {
 }
 
 
-export async function deletePost(accessToken: string, postId: string) {
-  const response = await fetch(`${typeof window === "undefined" ? `${publicConfig.QF_API_URL}/quran-reflect/v1` : "/api/qf"}/posts/${postId}`, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json", "Accept": "application/json", "x-auth-token": accessToken, "x-client-id": CLIENT_ID },
-  })
-  return response.ok
+export type DeletePostResult = { ok: true } | { ok: false; status: number }
+
+/**
+ * DELETE /v1/posts/:id: the author removes their post (QF also lets its admins). QF answers 200 `{ success: true }`,
+ * 401 not signed in, 403 not allowed, 404 no such post. A post that is already gone counts as deleted.
+ */
+export async function deletePost(accessToken: string, postId: string): Promise<DeletePostResult> {
+  try {
+    const response = await fetch(`${USER_BASE}/posts/${encodeURIComponent(postId)}`, {
+      method: "DELETE",
+      headers: getAuthHeaders(accessToken),
+    })
+    if (response.ok || response.status === 404) return { ok: true }
+    console.error(`QF API request failed for /posts/${postId}: ${response.status} ${response.statusText}`)
+    return { ok: false, status: response.status }
+  } catch (error) {
+    console.error(`QF API request failed for /posts/${postId}:`, error)
+    return { ok: false, status: 0 }
+  }
 }
 
+// GET /v1/users/profile (qdc=true adds the connected Quran.com email and photo)
 export async function getUserProfile(accessToken: string) {
-  const result = await safeFetchResult<unknown>("/users/profile", {}, accessToken, true, USER_BASE)
+  const result = await safeFetchResult<unknown>("/users/profile?qdc=true", {}, accessToken, true, USER_BASE)
   if (result.error?.status === 404 || result.error?.status === 0) return null
   return normalizeProfile(result.data)
 }
 
-export async function getGoals(accessToken: string) {
-  const data = await safeFetch<unknown>(
-    "/goals/get-todays-plan?type=QURAN_TIME&mushafId=1",
-    { method: "GET" },
-    accessToken,
-    true,
-    AUTH_BASE,
+export type ProfileUpdate = { firstName: string; lastName: string; bio: string; country: string; removeAvatar?: boolean }
+
+/** PUT /v1/users/profile: name, bio, country and photo. Returns the updated profile. */
+export async function updateUserProfile(accessToken: string, update: ProfileUpdate) {
+  const firstName = update.firstName.trim()
+  const lastName = update.lastName.trim()
+  const result = await safeFetchResult<unknown>(
+    "/users/profile",
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        user: {
+          firstName,
+          lastName,
+          fullName: [firstName, lastName].filter(Boolean).join(" "),
+          bio: update.bio.trim(),
+          country: update.country.trim(),
+          ...(update.removeAvatar ? { removeAvatar: true } : {}),
+        },
+      }),
+    },
+    accessToken, true, USER_BASE,
   )
-  return normalizeGoals(data ?? { goals: [] })
+  return { profile: normalizeProfile(result.data), error: result.error }
+}
+
+/** GET /v1/goals/get-todays-plan, once per goal type; only the types the user actually has a goal for are returned. */
+export async function getGoals(accessToken: string): Promise<Goal[]> {
+  const types: GoalType[] = ["QURAN_TIME", "QURAN_PAGES", "QURAN_RANGE"]
+  const plans = await Promise.all(
+    types.map(async (type) => {
+      const data = await safeFetch<unknown>(
+        `/goals/get-todays-plan?type=${type}&mushafId=${GOAL_MUSHAF_ID}`,
+        { method: "GET", headers: goalHeaders() },
+        accessToken, true, AUTH_BASE,
+      )
+      return normalizeGoalPlan(data, type)
+    }),
+  )
+  return plans.filter((g): g is Goal => g !== null)
 }
 
 function normalizePost(source: unknown, fallbackAuthor?: PostAuthorFallback): Post | null {
@@ -897,6 +1176,16 @@ function normalizePost(source: unknown, fallbackAuthor?: PostAuthorFallback): Po
   const chapterId = readNumber(firstReference?.chapterId)
   const verseFrom = readNumber(firstReference?.from)
   const verseKeyTag = tags.find((tag) => /^\d+:\d+$/.test(tag)) || (chapterId && verseFrom ? `${chapterId}:${verseFrom}` : undefined)
+  // every reference after the first is an ayah the author added
+  const extraRefs: string[] = []
+  for (const entry of references.slice(1)) {
+    const ref = asRecord(entry)
+    const chapter = readNumber(ref?.chapterId)
+    const from = readNumber(ref?.from)
+    const to = readNumber(ref?.to, from)
+    if (!chapter || !from) continue
+    extraRefs.push(to > from ? `${chapter}:${from}-${to}` : `${chapter}:${from}`)
+  }
 
   // QF returns author as nested object
   const author = asRecord(record.author)
@@ -922,12 +1211,7 @@ function normalizePost(source: unknown, fallbackAuthor?: PostAuthorFallback): Po
     fallbackAuthor?.username ?? "Anonymous",
   )
 
-  const avatar =
-    readString(record.avatar) ||
-    readString(asRecord(record.avatarUrls)?.small) ||
-    readString(asRecord(author?.avatarUrls)?.small) ||
-    fallbackAuthor?.avatar ||
-    undefined
+  const avatar = readAvatarUrl(record, author) || fallbackAuthor?.avatar || undefined
 
   return {
     id: readIdentifier(record.id),
@@ -939,6 +1223,7 @@ function normalizePost(source: unknown, fallbackAuthor?: PostAuthorFallback): Po
     tags,
     lens: getLensFromTags(tags),
     verse_key: verseKeyTag,
+    extra_refs: extraRefs.length ? extraRefs : undefined,
     created_at: readString(record.created_at) || readString(record.createdAt) || new Date().toISOString(),
     like_count: readNumber(record.like_count) || readNumber(record.likeCount) || readNumber(record.likesCount),
     comment_count: readNumber(record.comment_count) || readNumber(record.commentCount) || readNumber(record.commentsCount),
@@ -1033,17 +1318,13 @@ function normalizeMember(source: unknown): RoomMember | null {
   return {
     user_id: userId,
     username,
-    avatar:
-      readString(record.avatar) ||
-      readString(asRecord(record.avatarUrl)?.small) ||
-      readString(asRecord(record.avatarUrls)?.small) ||
-      readString(asRecord(user?.avatarUrl)?.small) ||
-      readString(asRecord(user?.avatarUrls)?.small) ||
-      undefined,
+    avatar: readAvatarUrl(record, user),
     joined_at: readMemberJoinedAt(record),
     has_reflected_today:
       readBoolean(record.has_reflected_today) ||
       readBoolean(record.hasReflectedToday),
+    is_admin: typeof record.isAdmin === "boolean" ? record.isAdmin : undefined,
+    is_owner: typeof record.isOwner === "boolean" ? record.isOwner : undefined,
   }
 }
 

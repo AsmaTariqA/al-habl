@@ -1,0 +1,148 @@
+/*
+ * Notched card: a rectangular bite out of one corner holding a button or tab.
+ *
+ * Geometry measured from the mockups (hero "Enter the circle", Goals "+ Add goal",
+ * circle rows "Enter"/"Join"): the notch is padded 8px around its content, the
+ * inner corner is rounded with --fillet, and the two points where the notch meets
+ * the card's edges are rounded with the same radius (the ::before / ::after squares).
+ *
+ * Before the outline is traced (no JS yet) --notch-bg must equal whatever sits BEHIND the card;
+ * afterwards the notch is a true cut-out and nothing is painted in it.
+ */
+.root {
+  position: relative;
+  isolation: isolate;
+  --fillet: var(--ds-notch-radius);
+  /* custom properties inherit: a tile inside a notched card must not pick up the parent's outline */
+  --card-clip: none;
+}
+
+/* The card's fill lives on its own layer so its outline can be traced around the notch (--card-clip,
+   set by Card.tsx). Without --card-clip it is a plain rounded rectangle. */
+.root::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--card-bg);
+  clip-path: var(--card-clip, none);
+  pointer-events: none;
+}
+
+.md {
+  --fillet: var(--ds-notch-radius-inner);
+}
+
+.notch {
+  /* 1px of bleed past the card edge hides anti-aliasing seams on fractional layouts */
+  --sx: 1px;
+  --sy: 1px;
+  position: absolute;
+  /* display/alignment are Tailwind classes on the element (Card.tsx) so call sites can use max-sm:hidden */
+  padding: var(--ds-notch-gap);
+  background: var(--notch-bg);
+  box-shadow: var(--sx) var(--sy) 0 var(--notch-bg);
+}
+
+/* a little room around a button, not the full default padding */
+.tight {
+  padding: 5px;
+}
+
+/* Once the outline is traced (data-cut), the notch is empty space: nothing is painted in it. */
+.root[data-cut] > .notch {
+  background: transparent;
+  box-shadow: none;
+}
+.root[data-cut] > .notch::before,
+.root[data-cut] > .notch::after {
+  display: none;
+}
+
+/* the two rounded "shoulders" where the notch meets the card edge */
+.notch::before,
+.notch::after {
+  content: "";
+  position: absolute;
+  width: var(--fillet);
+  height: var(--fillet);
+  pointer-events: none;
+  box-shadow: var(--sx) var(--sy) 0 var(--notch-bg);
+}
+
+/* ── bottom-right ─────────────────────────────── */
+.bottomRight {
+  --sx: 1px;
+  --sy: 1px;
+  right: 0;
+  bottom: 0;
+  border-top-left-radius: var(--fillet);
+}
+.bottomRight::before {
+  right: 0;
+  top: calc(var(--fillet) * -1);
+  background: radial-gradient(circle at 0 0, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+.bottomRight::after {
+  left: calc(var(--fillet) * -1);
+  bottom: 0;
+  background: radial-gradient(circle at 0 0, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+
+/* ── bottom-left ──────────────────────────────── */
+.bottomLeft {
+  --sx: -1px;
+  --sy: 1px;
+  left: 0;
+  bottom: 0;
+  border-top-right-radius: var(--fillet);
+}
+.bottomLeft::before {
+  left: 0;
+  bottom: 100%;
+  background: radial-gradient(circle at 100% 0, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+.bottomLeft::after {
+  left: 100%;
+  bottom: 0;
+  background: radial-gradient(circle at 100% 0, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+
+/* ── top-left (title tabs) ────────────────────── */
+.topLeft {
+  --sx: -1px;
+  --sy: -1px;
+  left: 0;
+  top: 0;
+  border-bottom-right-radius: var(--fillet);
+}
+.topLeft::before {
+  left: 100%;
+  top: 0;
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+.topLeft::after {
+  left: 0;
+  top: 100%;
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+
+/* ── top-right ────────────────────────────────── */
+.topRight {
+  --sx: 1px;
+  --sy: -1px;
+  right: 0;
+  top: 0;
+  border-bottom-left-radius: var(--fillet);
+}
+.topRight::before {
+  right: 0;
+  top: 100%;
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}
+.topRight::after {
+  right: 100%;
+  top: 0;
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--fillet) - 0.5px), var(--notch-bg) var(--fillet));
+}

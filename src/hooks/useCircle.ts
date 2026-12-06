@@ -6,8 +6,10 @@ import { getClientAccessToken } from "@/lib/client-access";
 import {
   createComment,
   createPost,
+  deletePost as deletePostRequest,
   getComments,
   likePost as likePostRequest,
+  localDateKey,
   logActivityDay,
 } from "@/lib/qf-api";
 import { qfKeys } from "@/lib/qf/queryKeys";
@@ -118,8 +120,17 @@ export function useCircle(initialRoomId?: string | null) {
   });
 
   const room = roomQ.data ?? null;
-  const members = useMemo(() => membersQ.data ?? [], [membersQ.data]);
   const profile = profileQ.data ?? null;
+  // the members list can omit pictures; the signed-in member's own comes from their profile
+  const members = useMemo(
+    () =>
+      (membersQ.data ?? []).map((member) =>
+        !member.avatar && profile?.avatar && member.user_id === userId
+          ? { ...member, avatar: profile.avatar }
+          : member,
+      ),
+    [membersQ.data, profile, userId],
+  );
 
   const mapPostsForDisplay = useCallback(
     (
@@ -135,9 +146,17 @@ export function useCircle(initialRoomId?: string | null) {
     [userId],
   );
 
+  // reflections the person deleted: QF removes a post asynchronously, so a refetch right after can still return it
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(() => new Set());
+
   const displayPosts = useMemo(
-    () => mapPostsForDisplay(postsQ.data ?? [], members, profile),
-    [postsQ.data, members, profile, mapPostsForDisplay],
+    () =>
+      mapPostsForDisplay(
+        (postsQ.data ?? []).filter((post) => !deletedIds.has(post.id)),
+        members,
+        profile,
+      ),
+    [postsQ.data, deletedIds, members, profile, mapPostsForDisplay],
   );
 
   const loading =
@@ -177,7 +196,7 @@ export function useCircle(initialRoomId?: string | null) {
   }, [queryClient, roomId]);
 
   const postReflection = useCallback(
-    async (body: string, lens: Lens, verseKey?: string) => {
+    async (body: string, lens: Lens, verseKey?: string, extraRefs: string[] = []) => {
       const token = await ensureAccessToken();
       const rid = roomIdRef.current;
       if (!token || !rid || !userId) return null;
@@ -221,6 +240,7 @@ export function useCircle(initialRoomId?: string | null) {
         tags: [lens, targetVerseKey],
         lens,
         verse_key: targetVerseKey,
+        extra_refs: extraRefs.length ? extraRefs : undefined,
         created_at: new Date().toISOString(),
         like_count: 0,
         comment_count: 0,
@@ -238,6 +258,8 @@ export function useCircle(initialRoomId?: string | null) {
         targetVerseKey,
         lens,
         { userId, username, avatar },
+        extraRefs,
+        room?.privacy !== undefined ? room.privacy !== "public" : room?.is_public === false,
       ).catch(() => null);
 
       if (!created || !mountedRef.current) {
@@ -274,16 +296,53 @@ export function useCircle(initialRoomId?: string | null) {
 
       await logActivityDay(
         token,
-        optimisticPost.created_at.slice(0, 10),
+        localDateKey(new Date()),
         optimisticPost.verse_key ?? targetVerseKey,
       ).catch(() => null);
 
-      void queryClient.invalidateQueries({ queryKey: qfKeys.streaks() });
+      // QF credits activity asynchronously, so refresh the numbers now and again a few seconds later
+      const refreshReading = () => {
+        void queryClient.invalidateQueries({ queryKey: qfKeys.streaks() });
+        void queryClient.invalidateQueries({ queryKey: qfKeys.activity() });
+      };
+      refreshReading();
+      window.setTimeout(refreshReading, 6000);
 
       setSubmitting(false);
       return hydratedCreated;
     },
-    [ensureAccessToken, members, queryClient, userId],
+    [ensureAccessToken, members, queryClient, room, userId],
+  );
+
+  /** Deletes one of the person's reflections. Resolves null when it is gone, or a short message to show when it is not. */
+  const deleteReflection = useCallback(
+    async (postId: string): Promise<string | null> => {
+      const token = await ensureAccessToken();
+      if (!token) return "Please sign in again to delete this reflection.";
+
+      // hide it at once; put it back if QF refuses
+      setDeletedIds((current) => new Set(current).add(postId));
+      const result = await deletePostRequest(token, postId);
+      if (!result.ok) {
+        setDeletedIds((current) => {
+          const next = new Set(current);
+          next.delete(postId);
+          return next;
+        });
+        if (result.status === 403) return "Only the person who wrote a reflection can delete it.";
+        if (result.status === 401) return "Your session ended. Sign in again to delete this reflection.";
+        return "We couldn't delete that reflection. Please try again.";
+      }
+
+      const rid = roomIdRef.current;
+      if (rid) {
+        queryClient.setQueryData<Post[]>(qfKeys.posts(rid), (old = []) =>
+          old.filter((post) => post.id !== postId),
+        );
+      }
+      return null;
+    },
+    [ensureAccessToken, queryClient],
   );
 
   const likePost = useCallback(
@@ -431,6 +490,7 @@ export function useCircle(initialRoomId?: string | null) {
     room,
     members,
     posts: displayPosts,
+    userId,
     commentsByPost,
     loadingComments,
     loading,
@@ -439,6 +499,7 @@ export function useCircle(initialRoomId?: string | null) {
     profile,
     fetchRoom: refetchCircle,
     postReflection,
+    deleteReflection,
     refreshPosts,
     likePost,
     loadComments,
