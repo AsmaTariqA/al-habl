@@ -1,4 +1,4 @@
-﻿import { OAuthTokenResponse, OAuthUserInfo, UserSession } from "@/types/auth";
+﻿import { OAuthTokenResponse, OAuthUserInfo } from "@/types/auth";
 import { getSupabaseAdmin } from "./supabase";
 import { publicConfig } from "./config";
 
@@ -166,6 +166,14 @@ export async function exchangeCodeForToken(
   );
 }
 
+/** QF's token endpoint said no. `status` and `body` say why. */
+export class OAuthTokenError extends Error {
+  constructor(message: string, readonly status: number, readonly body: string) {
+    super(message);
+    this.name = "OAuthTokenError";
+  }
+}
+
 async function requestOAuthToken(
   baseBody: URLSearchParams,
   authUrl: string,
@@ -194,6 +202,7 @@ async function requestOAuthToken(
       method: "POST",
       headers,
       body: body.toString(),
+      signal: AbortSignal.timeout(10_000),
     });
 
     if (response.ok) {
@@ -203,8 +212,10 @@ async function requestOAuthToken(
     const errorText = (await response.text()).trim();
     const detail = errorText ? ` ${errorText}` : "";
     return {
-      error: new Error(
-        `Token exchange failed via ${clientAuthMethod} (${response.status} ${response.statusText}).${detail}`
+      error: new OAuthTokenError(
+        `Token exchange failed via ${clientAuthMethod} (${response.status} ${response.statusText}).${detail}`,
+        response.status,
+        errorText,
       ),
       invalidClient: response.status === 401 && errorText.includes("\"invalid_client\""),
     };
@@ -335,66 +346,26 @@ export async function storeUserSession(
   if (error) throw error;
 }
 
-export async function refreshUserSession(session: UserSession): Promise<UserSession | null> {
-  const authUrl = publicConfig.QF_AUTH_URL;
+/**
+ * Trade a refresh token for new tokens (server-side only). Only lib/qf-session.ts may call this: QF cancels the whole
+ * sign-in if a refresh token is used twice.
+ */
+export async function refreshTokens(refreshToken: string): Promise<OAuthTokenResponse> {
   const clientId = process.env.NEXT_PUBLIC_QF_CLIENT_ID;
   const clientSecret = process.env.QF_CLIENT_SECRET;
 
-  if (!authUrl || !clientId || !clientSecret || !session.refreshToken) {
-    return null;
+  if (!clientId || !clientSecret) {
+    throw new Error("Missing server configuration");
   }
 
-  try {
-    const tokens = await requestOAuthToken(
-      new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: clientId,
-        refresh_token: session.refreshToken,
-      }),
-      authUrl,
-      clientId,
-      clientSecret,
-    );
-
-    const nextRefreshToken = tokens.refresh_token || session.refreshToken;
-    await storeUserSession(
-      session.qfUserId,
-      tokens.access_token,
-      nextRefreshToken,
-      tokens.expires_in
-    );
-
-    return {
-      qfUserId: session.qfUserId,
-      accessToken: tokens.access_token,
-      refreshToken: nextRefreshToken,
-      expiresAt: new Date(Date.now() + tokens.expires_in * 1000),
-    };
-  } catch (error) {
-    console.error("Failed to refresh user session:", error);
-    return null;
-  }
+  return requestOAuthToken(
+    new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      refresh_token: refreshToken,
+    }),
+    publicConfig.QF_AUTH_URL,
+    clientId,
+    clientSecret,
+  );
 }
-
-/**
- * Retrieve user session from Supabase (server-side only)
- */
-export async function getUserSession(qfUserId: string): Promise<UserSession | null> {
-  const supabaseAdmin = getSupabaseAdmin();
-  const { data, error } = await supabaseAdmin
-    .from("user_sessions")
-    .select("*")
-    .eq("qf_user_id", qfUserId)
-    .single();
-
-  if (error || !data) return null;
-
-  return {
-    qfUserId: data.qf_user_id,
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token,
-    expiresAt: new Date(data.expires_at),
-  };
-}
-
-

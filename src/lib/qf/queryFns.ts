@@ -17,7 +17,7 @@ import type { Post } from "@/types/circle"
 
 export async function qfProfileQueryFn() {
   const token = await getClientAccessToken()
-  if (!token) return null
+  if (!token) throw new Error("No access token")
   return getUserProfile(token).catch(() => null)
 }
 
@@ -73,7 +73,7 @@ export type ProfileExtrasResult = {
 
 export async function qfProfileExtrasQueryFn(): Promise<ProfileExtrasResult | null> {
   const token = await getClientAccessToken()
-  if (!token) return null
+  if (!token) throw new Error("No access token")
 
   const [bookmarks, collections, notes, rooms] =
     await Promise.all([

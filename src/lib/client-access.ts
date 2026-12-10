@@ -1,7 +1,11 @@
 "use client"
 
+import { markSessionExpired } from "@/lib/session-expired"
+
 let cachedToken: string | null = null
 let tokenExpiresAt: number = 0
+/** the request to the server that is already under way, so that a screen full of queries sends only one */
+let asking: Promise<string | null> | null = null
 
 export async function getClientAccessToken(): Promise<string | null> {
   // 1. In-memory cache
@@ -24,14 +28,24 @@ export async function getClientAccessToken(): Promise<string | null> {
     }
   }
 
-  // 3. Token expired or missing — call server to refresh
+  // 3. Token expired or missing — ask the server, which refreshes it if needed
+  asking ??= askServer().finally(() => {
+    asking = null
+  })
+  return asking
+}
+
+async function askServer(): Promise<string | null> {
   const res = await fetch("/api/auth/refresh", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
     credentials: "include",
   })
 
+  if (res.status === 401) {
+    clearCachedToken()
+    markSessionExpired()
+    return null
+  }
   if (!res.ok) return null
 
   const { access_token, expiresIn } = await res.json()

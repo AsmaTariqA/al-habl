@@ -3,8 +3,8 @@ import { APP_NAME, SPLASH_COLOR, THEME_COLORS } from "@/lib/pwa"
 
 /**
  * The web app manifest (served at /manifest.webmanifest, and linked from every page automatically): what the app is
- * called, how it opens once installed and which icons it uses. The "maskable" icons are full-bleed, so Android can crop
- * them to its own shape. Icons live in public/icons/.
+ * called, how it opens once installed and which icons it uses. The icons (public/icons/) are the logo on a paper
+ * background; the "maskable" ones are full-bleed, so Android can crop them to its own shape.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {

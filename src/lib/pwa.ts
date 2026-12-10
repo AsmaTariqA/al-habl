@@ -8,7 +8,7 @@ export const APP_NAME = "Al-Habl"
 /** The page colour of each theme: tints the phone's status bar / the window's title bar to match the app. */
 export const THEME_COLORS = { light: "#f5f2f2", dark: "#0c0b0b" } as const
 
-/** Behind the maskable icons and the launch splash screen: --ds-ink, so the icon sits on it without a seam. */
+/** Behind the icon on the launch splash screen: --ds-ink, matching the app's default (dark) theme. */
 export const SPLASH_COLOR = "#1b1a1a"
 
 export const SERVICE_WORKER_URL = "/sw.js"

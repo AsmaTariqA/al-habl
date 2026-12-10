@@ -21,6 +21,7 @@ import type {
 import type { Surah as LegacySurah } from "@/types/quran"
 import { LENSES, NOTE_MAX_LENGTH, NOTE_MIN_LENGTH } from "@/lib/circle-constants"
 import { publicConfig } from "@/lib/config"
+import { markSessionExpired, SESSION_EXPIRED_HEADER } from "@/lib/session-expired"
 
 const CONTENT_BASE = `${publicConfig.QF_API_URL}/content/api/v4`
 // Replace this:
@@ -76,6 +77,11 @@ function normalizeApiError(status: number, statusText: string, rawBody: string):
   }
 }
 
+/** Our proxy says the sign-in is over: ask the person to sign in again. */
+function noticeSignedOut(response: Response) {
+  if (response.headers.get(SESSION_EXPIRED_HEADER)) markSessionExpired()
+}
+
 async function safeFetchResult<T>(
   path: string,
   init?: RequestInit,
@@ -92,6 +98,7 @@ async function safeFetchResult<T>(
       },
     })
     if (!response.ok) {
+      noticeSignedOut(response)
       const errorText = await response.text()
       const error = normalizeApiError(response.status, response.statusText, errorText)
       console.error(`QF API request failed for ${path}: ${response.status} ${response.statusText}${errorText ? ` - ${errorText}` : ""}`)
@@ -1106,6 +1113,7 @@ export async function deletePost(accessToken: string, postId: string): Promise<D
       headers: getAuthHeaders(accessToken),
     })
     if (response.ok || response.status === 404) return { ok: true }
+    noticeSignedOut(response)
     console.error(`QF API request failed for /posts/${postId}: ${response.status} ${response.statusText}`)
     return { ok: false, status: response.status }
   } catch (error) {

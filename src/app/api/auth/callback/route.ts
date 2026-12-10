@@ -4,6 +4,7 @@ import {
   getUserInfo,
   storeUserSession,
 } from "@/lib/auth";
+import { setUserCookie } from "@/lib/server-qf";
 
 export async function POST(request: NextRequest) {
   try {
@@ -39,15 +40,8 @@ export async function POST(request: NextRequest) {
       access_token: tokens.access_token,
     });
 
-    // Required by middleware to allow access to /circle
-    response.cookies.set({
-      name: "qf_user_id",
-      value: userInfo.sub,
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7,
-    });
+    // Required by src/proxy.ts to allow access to /circle and /profile
+    setUserCookie(response, userInfo.sub);
 
     // Used by proxy route to get token server-side
     response.cookies.set({
