@@ -11,7 +11,7 @@
  *
  * To drop everything this worker has stored, change VERSION (do that too if the icons in /icons/ are replaced).
  */
-const VERSION = "v2"
+const VERSION = "v3"
 const SHELL_CACHE = `al-habl-shell-${VERSION}`
 const STATIC_CACHE = `al-habl-static-${VERSION}`
 const OFFLINE_URL = "/offline.html"
