@@ -481,7 +481,10 @@ export function LandingPage() {
                       notchClassName="max-sm:hidden"
                       notch={<p className="ds-display-sm whitespace-nowrap px-3 text-ds-accent-text">Qur&apos;an Hackathon Winner</p>}
                     >
-                      <p className="ds-display-sm sm:pt-3">2nd Place</p>
+                      {/* the headline: it takes the room left by the taller card beside this one, so nothing sits empty */}
+                      <p className="my-auto font-[family-name:var(--font-display)] text-[clamp(2.75rem,8vw,7.5rem)] font-bold leading-none sm:pt-6">
+                        2nd Place
+                      </p>
                       <p className="ds-title sm:hidden">Qur&apos;an Hackathon Winner</p>
                       <p className="ds-display-md text-ds-ink">
                         Selected as the <span className="text-ds-white">2nd-place winner</span> among{" "}
