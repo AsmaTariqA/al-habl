@@ -51,7 +51,7 @@ export const metadata: Metadata = {
   // installed as an app (see app/manifest.ts, public/sw.js): the name under the icon, and iPhone's home-screen version
   applicationName: APP_NAME,
   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "black" },
-  icons: { apple: "/icons/apple-touch-icon.png?v=4" },
+  icons: { apple: "/icons/apple-touch-icon.png?v=5" },
 };
 
 // A phone shows the app edge to edge: `cover` lets the page use the whole screen (the tab bar and the screens add the notch
